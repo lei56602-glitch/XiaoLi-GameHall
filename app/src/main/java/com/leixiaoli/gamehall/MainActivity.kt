@@ -252,7 +252,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 }
             )
             FloatingJoystick(
-                Modifier.align(Alignment.CenterStart).fillMaxSize(0.56f),
+                Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight(),
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
