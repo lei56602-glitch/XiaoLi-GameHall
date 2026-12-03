@@ -77,6 +77,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.NesEngine
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -232,6 +234,16 @@ private const val DOWN = 32
 private const val LEFT = 64
 private const val RIGHT = 128
 
+private data class CheatEntry(val name: String, val code: String, val enabled: Boolean = true)
+
+private fun cheatFormatError(value: String): String? {
+    val code = value.trim().uppercase()
+    val gameGenie = Regex("^[APZLGITYEOXUKSVN]{6}([APZLGITYEOXUKSVN]{2})?$")
+    val rawRam = Regex("^[0-9A-F]{4}:[0-9A-F]{2}(:[0-9A-F]{2})?$")
+    return if (gameGenie.matches(code) || rawRam.matches(code)) null
+    else "格式不正确：Game Genie 需为 6/8 位字符；RAM 码需为 AAAA:VV 或 AAAA:VV:CC 十六进制格式"
+}
+
 @Composable
 private fun PlayerScreen(game: File, onExit: () -> Unit) {
     val context = LocalContext.current
@@ -244,8 +256,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var showControlSettings by remember { mutableStateOf(false) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
-    var cheatText by remember { mutableStateOf("") }
-    val cheatEnabled = remember { mutableStateMapOf<Int, Boolean>() }
+    val cheatEntries = remember { mutableStateListOf<CheatEntry>() }
+    var cheatDraftName by remember { mutableStateOf("") }
+    var cheatDraftCode by remember { mutableStateOf("") }
+    var cheatDraftError by remember { mutableStateOf<String?>(null) }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
@@ -309,15 +323,32 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             loaded = true
             engine.setVideoFilter(videoFilter)
             applyVideoLayout()
-            cheatText = cheatPrefs.getString(cheatKey, "") ?: ""
-            val savedEnabled = cheatPrefs.getStringSet(cheatKey + "_enabled", null)
-            cheatEnabled.clear()
-            cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
-                cheatEnabled[index] = savedEnabled == null || savedEnabled.contains(index.toString())
+            cheatEntries.clear()
+            val storedEntries = cheatPrefs.getString(cheatKey + "_entries", null)
+            if (!storedEntries.isNullOrBlank()) {
+                try {
+                    val array = JSONArray(storedEntries)
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        cheatEntries.add(CheatEntry(
+                            item.optString("name", "作弊码 " + (i + 1)),
+                            item.optString("code", ""),
+                            item.optBoolean("enabled", true)
+                        ))
+                    }
+                } catch (_: Exception) {
+                    cheatEntries.clear()
+                }
+            } else {
+                val legacy = cheatPrefs.getString(cheatKey, "") ?: ""
+                val enabled = cheatPrefs.getStringSet(cheatKey + "_enabled", null)
+                legacy.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
+                    cheatEntries.add(CheatEntry("作弊码 " + (index + 1), code, enabled == null || enabled.contains(index.toString())))
+                }
             }
             engine.resetCheats()
-            cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
-                engine.setCheat(index, cheatEnabled[index] ?: true, code)
+            cheatEntries.forEachIndexed { index, entry ->
+                engine.setCheat(index, entry.enabled, entry.code)
             }
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
@@ -505,51 +536,108 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (showCheats) {
             AlertDialog(
                 onDismissRequest = { showCheats = false },
-                title = { Text("当前游戏金手指") },
+                title = { Text("金手指管理 · 当前游戏") },
                 text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        Text("每行填写一条 FCEUmm 作弊码（Game Genie 或 xxxx:xx 格式）", fontSize = 12.sp)
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("支持两种格式：", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Game Genie：6 位或 8 位代码，只能使用 APZLGITYEOXUKSVN 字符", fontSize = 11.sp)
+                        Text("RAM 地址码：AAAA:VV 或 AAAA:VV:CC，使用十六进制；CC 为比较值", fontSize = 11.sp)
+                        Text("代码必须对应当前游戏及其版本。代码本身无法可靠推断作弊效果，请按来源填写名称。", fontSize = 11.sp, color = Color(0xFF778397))
                         OutlinedTextField(
-                            value = cheatText,
-                            onValueChange = { cheatText = it },
+                            value = cheatDraftName,
+                            onValueChange = { cheatDraftName = it },
                             modifier = Modifier.fillMaxWidth(),
-                            minLines = 3,
-                            maxLines = 6,
-                            placeholder = { Text("每行一条作弊码") }
+                            singleLine = true,
+                            label = { Text("作弊功能名称（例如：无限生命）") }
                         )
-                        cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = cheatDraftCode,
+                            onValueChange = {
+                                cheatDraftCode = it
+                                cheatDraftError = cheatFormatError(it)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("粘贴作弊码") },
+                            placeholder = { Text("例如：XXXXXX 或 07FF:09") }
+                        )
+                        val currentError = cheatFormatError(cheatDraftCode)
+                        if (cheatDraftCode.isNotBlank()) {
+                            Text(currentError ?: "格式检查通过", color = if (currentError == null) Color(0xFF16834A) else Color(0xFFCC4545), fontSize = 11.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val code = cheatDraftCode.trim().uppercase()
+                                if (cheatFormatError(code) == null) {
+                                    if (cheatEntries.any { it.code.equals(code, true) }) {
+                                        cheatDraftError = "这条代码已经添加过"
+                                    } else {
+                                        cheatEntries.add(CheatEntry(
+                                            cheatDraftName.trim().ifBlank { "作弊码 " + (cheatEntries.size + 1) },
+                                            code,
+                                            true
+                                        ))
+                                        cheatDraftName = ""
+                                        cheatDraftCode = ""
+                                        cheatDraftError = null
+                                    }
+                                } else cheatDraftError = cheatFormatError(code)
+                            },
+                            enabled = cheatDraftCode.isNotBlank() && currentError == null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("＋ 添加到当前游戏") }
+                        if (!cheatDraftError.isNullOrBlank()) {
+                            Text(cheatDraftError!!, color = Color(0xFFCC4545), fontSize = 11.sp)
+                        }
+                        Text("已添加 " + cheatEntries.size + " 条", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        if (cheatEntries.isEmpty()) {
+                            Text("尚未添加作弊码。", color = Color(0xFF778397), fontSize = 12.sp)
+                        }
+                        cheatEntries.forEachIndexed { index, entry ->
+                            Row(
+                                Modifier.fillMaxWidth().background(Color(0xFFF1F4F8), RoundedCornerShape(10.dp)).padding(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Checkbox(
-                                    checked = cheatEnabled[index] ?: true,
-                                    onCheckedChange = { cheatEnabled[index] = it }
+                                    checked = entry.enabled,
+                                    onCheckedChange = { checked ->
+                                        cheatEntries[index] = entry.copy(enabled = checked)
+                                    }
                                 )
-                                Text(code, color = Color(0xFF27364A), modifier = Modifier.weight(1f), fontSize = 12.sp)
-                                TextButton(onClick = {
-                                    val rows = cheatText.lines().toMutableList()
-                                    val nonEmptyIndex = rows.indices.filter { rows[it].trim().isNotEmpty() }.getOrNull(index)
-                                    if (nonEmptyIndex != null) rows.removeAt(nonEmptyIndex)
-                                    cheatText = rows.joinToString("\n")
-                                    cheatEnabled.clear()
-                                }) { Text("删除") }
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.name, color = Color(0xFF1D2938), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(entry.code, color = Color(0xFF536276), fontSize = 11.sp)
+                                    Text(if (entry.enabled) "已启用 · 格式有效" else "已停用", color = if (entry.enabled) Color(0xFF16834A) else Color(0xFF778397), fontSize = 10.sp)
+                                }
+                                TextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
                             }
                         }
+                        Text("保存后会调用 FCEUmm 的 libretro 作弊接口；接口不返回效果确认，是否生效仍需在游戏内验证。", fontSize = 11.sp, color = Color(0xFF778397))
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val codes = cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }
                         engine.resetCheats()
-                        codes.forEachIndexed { index, code ->
-                            engine.setCheat(index, cheatEnabled[index] ?: true, code)
+                        cheatEntries.forEachIndexed { index, entry ->
+                            engine.setCheat(index, entry.enabled, entry.code)
                         }
-                        val enabledSet = codes.indices.filter { cheatEnabled[it] ?: true }.map { it.toString() }.toSet()
+                        val json = JSONArray()
+                        cheatEntries.forEach { entry ->
+                            json.put(JSONObject()
+                                .put("name", entry.name)
+                                .put("code", entry.code)
+                                .put("enabled", entry.enabled))
+                        }
                         cheatPrefs.edit()
-                            .putString(cheatKey, codes.joinToString("\n"))
-                            .putStringSet(cheatKey + "_enabled", enabledSet)
+                            .putString(cheatKey + "_entries", json.toString())
+                            .putString(cheatKey, cheatEntries.joinToString("\n") { it.code })
+                            .putStringSet(cheatKey + "_enabled", cheatEntries.indices.filter { cheatEntries[it].enabled }.map { it.toString() }.toSet())
                             .apply()
-                        cheatText = codes.joinToString("\n")
                         showCheats = false
-                    }) { Text("保存并启用") }
+                    }) { Text("保存并应用") }
                 },
                 dismissButton = {
                     TextButton(onClick = { showCheats = false }) { Text("取消") }
