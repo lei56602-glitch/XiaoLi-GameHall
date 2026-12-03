@@ -280,4 +280,9 @@ Java_com_leixiaoli_gamehall_core_jni_NesNative_setVideoFilter(JNIEnv*, jclass, j
     nescore::Engine::instance().setVideoFilter(filter);
 }
 
+JNIEXPORT void JNICALL
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setVideoLayout(JNIEnv*, jclass, jint mode, jfloat zoom, jfloat offsetX, jfloat offsetY) {
+    nescore::rom::setVideoLayout(mode, zoom, offsetX, offsetY);
+}
+
 } // extern "C"
