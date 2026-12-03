@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -236,6 +239,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
+    var editMode by remember { mutableStateOf(false) }
     var cheatText by remember { mutableStateOf("") }
     val cheatEnabled = remember { mutableStateMapOf<Int, Boolean>() }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
@@ -243,19 +247,38 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
     var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
-    val buttonOpacity = remember {
+    val layoutPrefix = remember(game.absolutePath) { "game_" + game.absolutePath.hashCode() }
+    val buttonOpacity = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
-                put(key, controlPrefs.getFloat("opacity_" + key, 1f).coerceIn(0.15f, 1f))
+                put(key, controlPrefs.getFloat(layoutPrefix + "_opacity_" + key, 1f).coerceIn(0.15f, 1f))
             }
         }
     }
-    val buttonScale = remember {
+    val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
-                put(key, controlPrefs.getFloat("scale_" + key, 1f).coerceIn(0.65f, 1.6f))
+                put(key, controlPrefs.getFloat(layoutPrefix + "_scale_" + key, 1f).coerceIn(0.65f, 1.6f))
             }
         }
+    }
+    val controlOffsets = remember(game.absolutePath) {
+        mutableStateMapOf<String, Offset>().apply {
+            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+                put(key, Offset(
+                    controlPrefs.getFloat(layoutPrefix + "_x_" + key, 0f),
+                    controlPrefs.getFloat(layoutPrefix + "_y_" + key, 0f)
+                ))
+            }
+        }
+    }
+    fun moveControl(key: String, delta: Offset) {
+        val next = (controlOffsets[key] ?: Offset.Zero) + delta
+        controlOffsets[key] = next
+        controlPrefs.edit()
+            .putFloat(layoutPrefix + "_x_" + key, next.x)
+            .putFloat(layoutPrefix + "_y_" + key, next.y)
+            .apply()
     }
 
     fun update(key: String, down: Boolean, mask: Int) {
@@ -313,9 +336,12 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 }
             )
             FloatingJoystick(
-                Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight(),
+                Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight()
+                    .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp),
                 opacity = globalOpacity * (buttonOpacity["JOYSTICK"] ?: 1f),
                 scale = buttonScale["JOYSTICK"] ?: 1f,
+                editMode = editMode,
+                onMove = { moveControl("JOYSTICK", it) },
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
@@ -325,25 +351,27 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             ) {
                 // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f), scale = buttonScale["A"] ?: 1f) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f), scale = buttonScale["B"] ?: 1f) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f), scale = buttonScale["A"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f), scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f), scale = buttonScale["C"] ?: 1f) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f), scale = buttonScale["D"] ?: 1f) { down -> update("D", down, A) }
+                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f), scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f), scale = buttonScale["D"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
                 }
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f), scale = buttonScale["SELECT"] ?: 1f) { down -> update("SELECT", down, SELECT) }
-                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f), scale = buttonScale["START"] ?: 1f) { down -> update("START", down, START) }
+                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f), scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
+                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f), scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
             }
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
         Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(if (editMode) "完成编辑" else "布局编辑", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { editMode = !editMode })
             Text("设置", color = Color(0xCCFFFFFF), fontSize = 13.sp,
                 modifier = Modifier.clickable { showControlSettings = true })
             Text("金手指", color = Color(0xCCFFFFFF), fontSize = 13.sp,
@@ -476,13 +504,19 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Float = 1f, onDirection: (String, Boolean) -> Unit) {
+private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Float = 1f, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onDirection: (String, Boolean) -> Unit) {
+    val density = LocalDensity.current.density
     var center by remember { mutableStateOf<Offset?>(null) }
     var knob by remember { mutableStateOf<Offset?>(null) }
 
     Canvas(
-        modifier = modifier.pointerInput(Unit) {
-            awaitEachGesture {
+        modifier = modifier.pointerInput(editMode) {
+            if (editMode) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onMove(Offset(dragAmount.x / density, dragAmount.y / density))
+                }
+            } else awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val origin = down.position
                 val radius = 68.dp.toPx() * scale * scale
@@ -564,14 +598,21 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
 }
 
 @Composable
-private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, onPress: (Boolean) -> Unit) {
+private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
+    val density = LocalDensity.current.density
     Box(
         Modifier
             .size(62.dp * scale)
+            .then(modifier)
             .background(color.copy(alpha = color.alpha * opacity), CircleShape)
             .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), CircleShape)
-            .pointerInput(label) {
-                awaitEachGesture {
+            .pointerInput(label, editMode) {
+                if (editMode) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onMove(Offset(dragAmount.x / density, dragAmount.y / density))
+                    }
+                } else awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     onPress(true)
                     down.consume()
@@ -592,14 +633,21 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
 }
 
 @Composable
-private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, onPress: (Boolean) -> Unit) {
+private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
+    val density = LocalDensity.current.density
     Box(
         Modifier
             .size((if (small) 78.dp else 62.dp) * scale, (if (small) 28.dp else 62.dp) * scale)
+            .then(modifier)
             .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
             .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
-            .pointerInput(label) {
-                awaitEachGesture {
+            .pointerInput(label, editMode) {
+                if (editMode) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onMove(Offset(dragAmount.x / density, dragAmount.y / density))
+                    }
+                } else awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     onPress(true)
                     down.consume()
