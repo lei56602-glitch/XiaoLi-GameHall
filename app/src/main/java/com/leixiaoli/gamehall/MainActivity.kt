@@ -411,7 +411,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             )
             FloatingJoystick(
                 Modifier.align(Alignment.BottomStart)
-                    .padding(start = 26.dp, bottom = 34.dp)
+                    .padding(start = 26.dp, bottom = 72.dp)
                     .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp)
                     .size(150.dp),
                 opacity = globalOpacity,
@@ -774,7 +774,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                 }
             } else awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val origin = Offset(size.width / 2f, size.height * 0.70f)
+                val origin = Offset(size.width / 2f, size.height / 2f)
                 val radius = 68.dp.toPx() * scale
                 center = origin
                 knob = origin
@@ -821,7 +821,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
             }
         }
     ) {
-        val base = center ?: if (editMode) Offset(size.width / 2f, size.height / 2f) else return@Canvas
+        val base = center ?: Offset(size.width / 2f, size.height / 2f)
         val thumb = knob ?: base
         val radius = 68.dp.toPx() * scale
         drawCircle(Color(0x663C4A60).copy(alpha = 0x66 / 255f * opacity), radius, base)
