@@ -192,7 +192,7 @@ private fun LibraryScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397), lineHeight = 24.sp)
+                Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
             }
         } else {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
