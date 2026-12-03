@@ -409,8 +409,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
         Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (editMode) "完成编辑" else "布局编辑", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+            Text(if (editMode) "完成控制编辑" else "控制布局", color = Color(0xCCFFFFFF), fontSize = 13.sp,
                 modifier = Modifier.clickable { editMode = !editMode })
+            Text("画面布局", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { showVideoLayoutSettings = true })
             Text("设置", color = Color(0xCCFFFFFF), fontSize = 13.sp,
                 modifier = Modifier.clickable { showControlSettings = true })
             Text("金手指", color = Color(0xCCFFFFFF), fontSize = 13.sp,
@@ -421,7 +423,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (showControlSettings) {
             AlertDialog(
                 onDismissRequest = { showControlSettings = false },
-                title = { Text("虚拟手柄透明度") },
+                title = { Text("控制器设置") },
                 text = {
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -456,9 +458,11 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                         TextButton(onClick = {
                             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
                                 controlOffsets[key] = Offset.Zero
+                                buttonScale[key] = 1f
                                 controlPrefs.edit()
                                     .putFloat(layoutPrefix + "_x_" + key, 0f)
                                     .putFloat(layoutPrefix + "_y_" + key, 0f)
+                                    .putFloat(layoutPrefix + "_scale_" + key, 1f)
                                     .apply()
                             }
                         }) { Text("恢复当前游戏默认布局") }
@@ -613,7 +617,16 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.name, color = Color(0xFF1D2938), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(entry.code, color = Color(0xFF536276), fontSize = 11.sp)
-                                    Text(if (entry.enabled) "已启用 · 格式有效" else "已停用", color = if (entry.enabled) Color(0xFF16834A) else Color(0xFF778397), fontSize = 10.sp)
+                                    val entryError = cheatFormatError(entry.code)
+                                    Text(
+                                        when {
+                                            entryError != null -> "格式错误 · 保存时会跳过"
+                                            entry.enabled -> "已勾选启用"
+                                            else -> "已停用"
+                                        },
+                                        color = if (entryError != null) Color(0xFFCC4545) else if (entry.enabled) Color(0xFF16834A) else Color(0xFF778397),
+                                        fontSize = 10.sp
+                                    )
                                 }
                                 TextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
                             }
