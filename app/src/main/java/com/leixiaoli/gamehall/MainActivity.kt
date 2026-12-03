@@ -103,32 +103,46 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var currentGame by remember { mutableStateOf<File?>(null) }
     var message by remember { mutableStateOf("导入你自己合法取得的 .nes 游戏文件") }
 
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            try {
-                val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
-                if (!name.endsWith(".nes", true)) {
-                    message = "格式不支持，请选择 .nes 文件"
-                } else {
-                    val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                    val target = uniqueFile(directory, safeName)
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("无法读取文件")
-                    val valid = target.inputStream().use {
-                        val header = ByteArray(4)
-                        it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            var imported = 0
+            var skipped = 0
+            val failures = mutableListOf<String>()
+            uris.forEach { uri ->
+                var target: File? = null
+                try {
+                    val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
+                    if (!name.endsWith(".nes", true)) {
+                        skipped++
+                        failures.add("$name：格式不支持")
+                    } else {
+                        val safeName = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                        target = uniqueFile(directory, safeName)
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("无法读取文件")
+                        val valid = target.inputStream().use {
+                            val header = ByteArray(4)
+                            it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
+                        }
+                        if (!valid) {
+                            target.delete()
+                            target = null
+                            skipped++
+                            failures.add("$name：文件头无效")
+                        } else {
+                            games.add(target)
+                            imported++
+                        }
                     }
-                    if (!valid) {
-                        target.delete()
-                        error("文件头不正确，不是标准 iNES/NES 2.0 文件")
-                    }
-                    games.add(target)
-                    message = "导入成功：${target.name}"
+                } catch (e: Exception) {
+                    target?.delete()
+                    skipped++
+                    failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
                 }
-            } catch (e: Exception) {
-                message = "导入失败：${e.localizedMessage ?: "未知错误"}"
             }
+            message = "本次选择 ${uris.size} 个文件，成功导入 $imported 个，跳过 $skipped 个" +
+                if (failures.isNotEmpty()) "（${failures.take(3).joinToString("；")}）" else ""
         }
     }
 
