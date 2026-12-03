@@ -250,6 +250,13 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             }
         }
     }
+    val buttonScale = remember {
+        mutableStateMapOf<String, Float>().apply {
+            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+                put(key, controlPrefs.getFloat("scale_" + key, 1f).coerceIn(0.65f, 1.6f))
+            }
+        }
+    }
 
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
@@ -308,6 +315,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             FloatingJoystick(
                 Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight(),
                 opacity = globalOpacity * (buttonOpacity["JOYSTICK"] ?: 1f),
+                scale = buttonScale["JOYSTICK"] ?: 1f,
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
@@ -317,20 +325,20 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             ) {
                 // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f)) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f)) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f), scale = buttonScale["A"] ?: 1f) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f), scale = buttonScale["B"] ?: 1f) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f)) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f)) { down -> update("D", down, A) }
+                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f), scale = buttonScale["C"] ?: 1f) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f), scale = buttonScale["D"] ?: 1f) { down -> update("D", down, A) }
                 }
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f)) { down -> update("SELECT", down, SELECT) }
-                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f)) { down -> update("START", down, START) }
+                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f), scale = buttonScale["SELECT"] ?: 1f) { down -> update("SELECT", down, SELECT) }
+                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f), scale = buttonScale["START"] ?: 1f) { down -> update("START", down, START) }
             }
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
@@ -373,6 +381,23 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                         controlPrefs.edit().putFloat("opacity_" + key, it).apply()
                                     },
                                     valueRange = 0.15f..1f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
+                            }
+                        }
+                        Text("按键大小（可分别调整）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
+                            val value = buttonScale[key] ?: 1f
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (key == "JOYSTICK") "方向摇杆" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Slider(
+                                    value = value,
+                                    onValueChange = {
+                                        buttonScale[key] = it
+                                        controlPrefs.edit().putFloat("scale_" + key, it).apply()
+                                    },
+                                    valueRange = 0.65f..1.6f,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
@@ -451,7 +476,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirection: (String, Boolean) -> Unit) {
+private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Float = 1f, onDirection: (String, Boolean) -> Unit) {
     var center by remember { mutableStateOf<Offset?>(null) }
     var knob by remember { mutableStateOf<Offset?>(null) }
 
@@ -460,7 +485,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirectio
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val origin = down.position
-                val radius = 68.dp.toPx()
+                val radius = 68.dp.toPx() * scale * scale
                 center = origin
                 knob = origin
 
@@ -539,10 +564,10 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirectio
 }
 
 @Composable
-private fun TapButton(label: String, color: Color, opacity: Float = 1f, onPress: (Boolean) -> Unit) {
+private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, onPress: (Boolean) -> Unit) {
     Box(
         Modifier
-            .size(62.dp)
+            .size(62.dp * scale)
             .background(color.copy(alpha = color.alpha * opacity), CircleShape)
             .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), CircleShape)
             .pointerInput(label) {
@@ -567,10 +592,10 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, onPress:
 }
 
 @Composable
-private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, onPress: (Boolean) -> Unit) {
+private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, onPress: (Boolean) -> Unit) {
     Box(
         Modifier
-            .size(if (small) 78.dp else 62.dp, if (small) 28.dp else 62.dp)
+            .size((if (small) 78.dp else 62.dp) * scale, (if (small) 28.dp else 62.dp) * scale)
             .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
             .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
             .pointerInput(label) {
