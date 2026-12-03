@@ -12,6 +12,16 @@ android {
         applicationId = "com.leixiaoli.gamehall"
         minSdk = 23
         targetSdk = 35
+        ndkVersion = "26.3.11579264"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+                arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-23")
+            }
+        }
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -29,6 +39,12 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("../core/cmake/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 }
 
