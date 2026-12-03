@@ -406,7 +406,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                     value = value,
                                     onValueChange = {
                                         buttonOpacity[key] = it
-                                        controlPrefs.edit().putFloat("opacity_" + key, it).apply()
+                                        controlPrefs.edit().putFloat(layoutPrefix + "_opacity_" + key, it).apply()
                                     },
                                     valueRange = 0.15f..1f,
                                     modifier = Modifier.weight(1f)
@@ -423,7 +423,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                     value = value,
                                     onValueChange = {
                                         buttonScale[key] = it
-                                        controlPrefs.edit().putFloat("scale_" + key, it).apply()
+                                        controlPrefs.edit().putFloat(layoutPrefix + "_scale_" + key, it).apply()
                                     },
                                     valueRange = 0.65f..1.6f,
                                     modifier = Modifier.weight(1f)
@@ -431,6 +431,15 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                 Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
                             }
                         }
+                        TextButton(onClick = {
+                            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+                                controlOffsets[key] = Offset.Zero
+                                controlPrefs.edit()
+                                    .putFloat(layoutPrefix + "_x_" + key, 0f)
+                                    .putFloat(layoutPrefix + "_y_" + key, 0f)
+                                    .apply()
+                            }
+                        }) { Text("恢复当前游戏默认布局") }
                         Text("画面滤镜（默认原始像素）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("原始像素", "扫描线", "CRT", "点阵", "XBR", "HQ2X", "HQ4X", "XBR+点阵", "4XBR", "4XBR+点阵", "HQ4X+点阵").forEachIndexed { index, name ->
                             TextButton(onClick = {
