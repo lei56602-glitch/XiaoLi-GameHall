@@ -242,6 +242,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
+    var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
     val buttonOpacity = remember {
         mutableStateMapOf<String, Float>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
@@ -271,6 +272,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         val ok = engine.loadRom(game, context.filesDir.absolutePath, File(context.filesDir, "saves").apply { mkdirs() }.absolutePath) { }
         if (ok) {
             loaded = true
+            engine.setVideoFilter(videoFilter)
             cheatText = cheatPrefs.getString(cheatKey, "") ?: ""
             val savedEnabled = cheatPrefs.getStringSet(cheatKey + "_enabled", null)
             cheatEnabled.clear()
@@ -374,6 +376,16 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
+                            }
+                        }
+                        Text("画面滤镜（默认原始像素）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        listOf("原始像素", "扫描线", "CRT", "点阵", "XBR", "HQ2X", "HQ4X", "XBR+点阵", "4XBR", "4XBR+点阵", "HQ4X+点阵").forEachIndexed { index, name ->
+                            TextButton(onClick = {
+                                videoFilter = index
+                                controlPrefs.edit().putInt("video_filter", index).apply()
+                                engine.setVideoFilter(index)
+                            }) {
+                                Text((if (videoFilter == index) "✓ " else "") + name)
                             }
                         }
                     }
