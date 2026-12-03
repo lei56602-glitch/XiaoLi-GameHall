@@ -162,6 +162,7 @@ class NesEngine private constructor() {
      *   5 = hq2x, 6 = hq4x, 7 = xbr+dot
      */
     fun setVideoFilter(filter: Int) = NesNative.setVideoFilter(filter)
+    fun setVideoLayout(mode: Int, zoom: Float, offsetX: Float, offsetY: Float) = NesNative.setVideoLayout(mode, zoom, offsetX, offsetY)
     fun setCheat(index: Int, enabled: Boolean, code: String) = NesNative.setCheat(index, enabled, code)
     fun resetCheats() = NesNative.resetCheats()
 
