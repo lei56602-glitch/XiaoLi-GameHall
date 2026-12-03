@@ -48,6 +48,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -86,7 +87,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFF2878E8),
+                surface = Color(0xFF1C2330),
+                background = Color(0xFF10131B),
+                onSurface = Color.White
+            )) {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF10131B)) {
                     GameHallApp(
                         onGameModeChanged = { playing ->
@@ -165,7 +171,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
-    BackHandler(enabled = currentGame != null) { currentGame = null }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    BackHandler(enabled = currentGame != null && !showExitConfirm) { showExitConfirm = true }
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
     if (currentGame == null) {
@@ -200,7 +207,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             val filteredGames = games.filter { it.name.contains(gameQuery.trim(), ignoreCase = true) }
             if (games.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("还没有游戏文件\\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
+                    Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
                 }
             } else if (filteredGames.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -403,8 +410,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 }
             )
             FloatingJoystick(
-                Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight()
-                    .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp),
+                Modifier.align(Alignment.BottomStart)
+                    .padding(start = 26.dp, bottom = 34.dp)
+                    .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp)
+                    .size(150.dp),
                 opacity = globalOpacity,
                 scale = buttonScale["JOYSTICK"] ?: 1f,
                 editMode = editMode,
@@ -436,17 +445,53 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (editMode) "完成控制编辑" else "控制布局", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-                modifier = Modifier.clickable { editMode = !editMode })
-            Text("画面布局", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-                modifier = Modifier.clickable { showVideoLayoutSettings = true })
-            Text("设置", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-                modifier = Modifier.clickable { showControlSettings = true })
-            Text("金手指", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-                modifier = Modifier.clickable { showCheats = true })
-            Text("退出", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-                modifier = Modifier.clickable { onExit() })
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (editMode) "完成控制编辑" else "控制布局",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { editMode = !editMode }.padding(horizontal = 12.dp)
+            )
+            Text(
+                "画面布局", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { showVideoLayoutSettings = true }.padding(horizontal = 12.dp)
+            )
+            Text(
+                "设置", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { showControlSettings = true }.padding(horizontal = 12.dp)
+            )
+            Text(
+                "金手指", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { showCheats = true }.padding(horizontal = 12.dp)
+            )
+            Text(
+                "退出", color = Color(0xFFFF8A8A), fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { showExitConfirm = true }.padding(horizontal = 12.dp)
+            )
+        }
+        if (showExitConfirm) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirm = false },
+                title = { Text("退出当前游戏？") },
+                text = { Text("退出后将返回游戏列表。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showExitConfirm = false
+                        onExit()
+                    }) { Text("退出") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirm = false }) { Text("继续游戏") }
+                }
+            )
         }
         if (showControlSettings) {
             AlertDialog(
@@ -729,7 +774,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                 }
             } else awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val origin = down.position
+                val origin = Offset(size.width / 2f, size.height / 2f)
                 val radius = 68.dp.toPx() * scale
                 center = origin
                 knob = origin
@@ -870,7 +915,17 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
                 .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (editMode) label + "\\nTAP" else label, color = Color.White.copy(alpha = opacity), fontSize = if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, color = Color.White.copy(alpha = opacity), fontSize = if (editMode) 16.sp else 19.sp, fontWeight = FontWeight.Bold)
+                val functionLabel = when (label) {
+                    "C" -> "射击"
+                    "D" -> "跳跃"
+                    else -> null
+                }
+                if (functionLabel != null || editMode) {
+                    Text(functionLabel ?: "TAP", color = Color.White.copy(alpha = opacity * 0.92f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+            }
         }
     }
 }
@@ -919,7 +974,17 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                 .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (editMode) label + "\\nHOLD" else label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else if (editMode) 16.sp else 19.sp, fontWeight = FontWeight.Bold)
+                val functionLabel = when (label) {
+                    "A" -> "射击·连发"
+                    "B" -> "跳跃·连发"
+                    else -> null
+                }
+                if (functionLabel != null || editMode) {
+                    Text(functionLabel ?: "HOLD", color = Color.White.copy(alpha = opacity * 0.92f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+            }
         }
     }
 }
