@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -117,6 +119,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
     var message by remember { mutableStateOf("导入你自己合法取得的 .nes 游戏文件") }
+    var gameQuery by remember { mutableStateOf("") }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -184,14 +187,31 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Text(message, color = Color(0xFF9CA8BA), fontSize = 12.sp)
             Spacer(Modifier.height(24.dp))
             Text("已导入游戏（${games.size}）", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = gameQuery,
+                onValueChange = { gameQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("搜索游戏名称或关键词") },
+                leadingIcon = { Text("⌕", color = Color(0xFF68A7FF), fontSize = 20.sp) }
+            )
+            Spacer(Modifier.height(8.dp))
+            val filteredGames = games.filter { it.name.contains(gameQuery.trim(), ignoreCase = true) }
             if (games.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
+                    Text("还没有游戏文件\\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
+                }
+            } else if (filteredGames.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("没有找到匹配的游戏", color = Color(0xFF778397))
                 }
             } else {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    games.forEach { game ->
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filteredGames, key = { it.absolutePath }) { game ->
                         Row(
                             Modifier.fillMaxWidth().background(Color(0xFF1C2330), RoundedCornerShape(12.dp))
                                 .clickable { currentGame = game }.padding(horizontal = 15.dp, vertical = 16.dp),
@@ -304,8 +324,9 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
         var value = 0
-        if (pressed["C"] == true || pressed["D"] == true) value = value or A
-        if (pressed["A"] == true || pressed["B"] == true) value = value or B
+        // A/C 为 FC B 连发键；B/D 为 FC A 单发键。
+        if (pressed["B"] == true || pressed["D"] == true) value = value or A
+        if (pressed["A"] == true || pressed["C"] == true) value = value or B
         if (pressed["SELECT"] == true) value = value or SELECT
         if (pressed["START"] == true) value = value or START
         if (pressed["UP"] == true) value = value or UP
@@ -313,7 +334,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
         bits.set(value)
-        engine.setTurboB(pressed["A"] == true || pressed["B"] == true)
+        engine.setTurboB(pressed["A"] == true || pressed["C"] == true)
         engine.setPad1(value)
     }
 
@@ -388,13 +409,13 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
+                // A/C 连发映射 FC B；B/D 单发映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     HoldButton("A", Color(0xCC299C78), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
+                    TapButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                    HoldButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
                     TapButton("D", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
                 }
             }
@@ -438,7 +459,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                             },
                             valueRange = 0.15f..1f
                         )
-                        Text("按键大小（可分别调整）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
