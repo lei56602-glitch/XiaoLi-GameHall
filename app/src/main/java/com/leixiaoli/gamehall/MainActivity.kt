@@ -239,9 +239,11 @@ private data class CheatEntry(val name: String, val code: String, val enabled: B
 private fun cheatFormatError(value: String): String? {
     val code = value.trim().uppercase()
     val gameGenie = Regex("^[APZLGITYEOXUKSVN]{6}([APZLGITYEOXUKSVN]{2})?$")
-    val rawRam = Regex("^[0-9A-F]{4}:[0-9A-F]{2}(:[0-9A-F]{2})?$")
-    return if (gameGenie.matches(code) || rawRam.matches(code)) null
-    else "格式不正确：Game Genie 需为 6/8 位字符；RAM 码需为 AAAA:VV 或 AAAA:VV:CC 十六进制格式"
+    val rawRam = Regex("^[0-9A-F]{4}:[0-9A-F]{2}$")
+    val rawCompare = Regex("^[0-9A-F]{4}\\?[0-9A-F]{2}:[0-9A-F]{2}$")
+    val proActionReplay = Regex("^[0-9A-F]{8}$")
+    return if (gameGenie.matches(code) || rawRam.matches(code) || rawCompare.matches(code) || proActionReplay.matches(code)) null
+    else "格式不正确：Game Genie 为 6/8 位；PAR 为 8 位十六进制；RAM 码为 AAAA:VV 或 AAAA?CC:VV"
 }
 
 @Composable
@@ -348,7 +350,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             }
             engine.resetCheats()
             cheatEntries.forEachIndexed { index, entry ->
-                engine.setCheat(index, entry.enabled, entry.code)
+                if (entry.enabled && cheatFormatError(entry.code) == null) engine.setCheat(index, true, entry.code)
             }
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
@@ -544,7 +546,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     ) {
                         Text("支持两种格式：", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Text("Game Genie：6 位或 8 位代码，只能使用 APZLGITYEOXUKSVN 字符", fontSize = 11.sp)
-                        Text("RAM 地址码：AAAA:VV 或 AAAA:VV:CC，使用十六进制；CC 为比较值", fontSize = 11.sp)
+                        Text("Pro Action Replay：8 位十六进制，例如 AAAAAAAA", fontSize = 11.sp)
+                        Text("RAM 地址码：AAAA:VV；带比较值：AAAA?CC:VV，均为十六进制", fontSize = 11.sp)
                         Text("代码必须对应当前游戏及其版本。代码本身无法可靠推断作弊效果，请按来源填写名称。", fontSize = 11.sp, color = Color(0xFF778397))
                         OutlinedTextField(
                             value = cheatDraftName,
@@ -621,9 +624,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 confirmButton = {
                     TextButton(onClick = {
                         engine.resetCheats()
-                        cheatEntries.forEachIndexed { index, entry ->
-                            engine.setCheat(index, entry.enabled, entry.code)
-                        }
+                        // FCEUmm 当前 libretro 实现会忽略 retro_cheat_set 的 enabled/index 参数；
+                        // 因此先 reset，再只把启用且格式有效的条目重新提交，才能可靠实现单条停用。
+                        cheatEntries.filter { it.enabled && cheatFormatError(it.code) == null }
+                            .forEachIndexed { index, entry -> engine.setCheat(index, true, entry.code) }
                         val json = JSONArray()
                         cheatEntries.forEach { entry ->
                             json.put(JSONObject()
