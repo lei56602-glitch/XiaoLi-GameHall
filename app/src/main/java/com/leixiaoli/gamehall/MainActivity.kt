@@ -774,7 +774,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                 }
             } else awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val origin = Offset(size.width / 2f, size.height / 2f)
+                val origin = Offset(size.width / 2f, size.height * 0.70f)
                 val radius = 68.dp.toPx() * scale
                 center = origin
                 knob = origin
