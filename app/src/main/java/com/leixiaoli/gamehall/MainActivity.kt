@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -236,6 +237,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
     var cheatText by remember { mutableStateOf("") }
+    val cheatEnabled = remember { mutableStateMapOf<Int, Boolean>() }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
@@ -270,9 +272,14 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (ok) {
             loaded = true
             cheatText = cheatPrefs.getString(cheatKey, "") ?: ""
+            val savedEnabled = cheatPrefs.getStringSet(cheatKey + "_enabled", null)
+            cheatEnabled.clear()
+            cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
+                cheatEnabled[index] = savedEnabled == null || savedEnabled.contains(index.toString())
+            }
             engine.resetCheats()
             cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
-                engine.setCheat(index, true, code)
+                engine.setCheat(index, cheatEnabled[index] ?: true, code)
             }
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
@@ -385,18 +392,40 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                             value = cheatText,
                             onValueChange = { cheatText = it },
                             modifier = Modifier.fillMaxWidth(),
-                            minLines = 4,
-                            maxLines = 8,
+                            minLines = 3,
+                            maxLines = 6,
                             placeholder = { Text("每行一条作弊码") }
                         )
+                        cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = cheatEnabled[index] ?: true,
+                                    onCheckedChange = { cheatEnabled[index] = it }
+                                )
+                                Text(code, color = Color(0xFF27364A), modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                TextButton(onClick = {
+                                    val rows = cheatText.lines().toMutableList()
+                                    val nonEmptyIndex = rows.indices.filter { rows[it].trim().isNotEmpty() }.getOrNull(index)
+                                    if (nonEmptyIndex != null) rows.removeAt(nonEmptyIndex)
+                                    cheatText = rows.joinToString("\n")
+                                    cheatEnabled.clear()
+                                }) { Text("删除") }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         val codes = cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }
                         engine.resetCheats()
-                        codes.forEachIndexed { index, code -> engine.setCheat(index, true, code) }
-                        cheatPrefs.edit().putString(cheatKey, codes.joinToString("\n")).apply()
+                        codes.forEachIndexed { index, code ->
+                            engine.setCheat(index, cheatEnabled[index] ?: true, code)
+                        }
+                        val enabledSet = codes.indices.filter { cheatEnabled[it] ?: true }.map { it.toString() }.toSet()
+                        cheatPrefs.edit()
+                            .putString(cheatKey, codes.joinToString("\n"))
+                            .putStringSet(cheatKey + "_enabled", enabledSet)
+                            .apply()
                         cheatText = codes.joinToString("\n")
                         showCheats = false
                     }) { Text("保存并启用") }
