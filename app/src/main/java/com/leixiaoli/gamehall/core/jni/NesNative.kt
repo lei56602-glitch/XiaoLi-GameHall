@@ -125,4 +125,5 @@ object NesNative {
     @JvmStatic external fun resetCheats()
 
     @JvmStatic external fun setVideoFilter(filter: Int)
+    @JvmStatic external fun setVideoLayout(mode: Int, zoom: Float, offsetX: Float, offsetY: Float)
 }
