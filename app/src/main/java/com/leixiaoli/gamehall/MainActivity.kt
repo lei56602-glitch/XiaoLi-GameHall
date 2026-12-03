@@ -302,6 +302,13 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             }
         }
     }
+    val buttonTouchScale = remember(game.absolutePath) {
+        mutableStateMapOf<String, Float>().apply {
+            listOf("A", "B", "C", "D").forEach { key ->
+                put(key, controlPrefs.getFloat(layoutPrefix + "_touch_" + key, 1.25f).coerceIn(1f, 1.8f))
+            }
+        }
+    }
     val controlOffsets = remember(game.absolutePath) {
         mutableStateMapOf<String, Offset>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
@@ -324,7 +331,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
         var value = 0
-        // A/C 为 FC B 连发键；B/D 为 FC A 单发键。
+        // A/C 控制 FC 射击键(B)；B/D 控制 FC 跳跃键(A)。
         if (pressed["B"] == true || pressed["D"] == true) value = value or A
         if (pressed["A"] == true || pressed["C"] == true) value = value or B
         if (pressed["SELECT"] == true) value = value or SELECT
@@ -334,7 +341,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
         bits.set(value)
-        engine.setTurboB(pressed["A"] == true || pressed["C"] == true)
+        engine.setTurboMask((if (pressed["A"] == true) B else 0) or (if (pressed["B"] == true) A else 0))
         engine.setPad1(value)
     }
 
@@ -409,14 +416,14 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // A/C 连发映射 FC B；B/D 单发映射 FC A
+                // A：连发射击，B：连发跳跃；C：单发射击，D：单次跳跃
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
-                    TapButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
+                    TapButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
+                    HoldButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, touchScale = buttonTouchScale["D"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
                 }
             }
             Row(
@@ -476,10 +483,31 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                 Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
                             }
                         }
+                        Text("按键触控范围（只扩大触摸区域，不改变按钮外观）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        listOf("A", "B", "C", "D").forEach { key ->
+                            val value = buttonTouchScale[key] ?: 1.25f
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(key + " 范围", modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Slider(
+                                    value = value,
+                                    onValueChange = {
+                                        buttonTouchScale[key] = it
+                                        controlPrefs.edit().putFloat(layoutPrefix + "_touch_" + key, it).apply()
+                                    },
+                                    valueRange = 1f..1.8f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
+                            }
+                        }
                         TextButton(onClick = {
                             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
                                 controlOffsets[key] = Offset.Zero
                                 buttonScale[key] = 1f
+                                if (key in listOf("A", "B", "C", "D")) {
+                                    buttonTouchScale[key] = 1.25f
+                                    controlPrefs.edit().putFloat(layoutPrefix + "_touch_" + key, 1.25f).apply()
+                                }
                                 controlPrefs.edit()
                                     .putFloat(layoutPrefix + "_x_" + key, 0f)
                                     .putFloat(layoutPrefix + "_y_" + key, 0f)
@@ -790,24 +818,18 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
 }
 
 @Composable
-private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
+private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
     val view = LocalView.current
     val releaseHandler = remember(label) { Handler(Looper.getMainLooper()) }
     var pendingRelease by remember(label) { mutableStateOf<Runnable?>(null) }
     var isPressed by remember(label) { mutableStateOf(false) }
+    val visualSize = 62.dp * scale
     Box(
         Modifier
-            .size(62.dp * scale)
+            .size(visualSize * touchScale)
             .then(modifier)
-            .graphicsLayer {
-                val pressScale = if (isPressed) 0.93f else 1f
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .background(color.copy(alpha = color.alpha * opacity), CircleShape)
-            .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), CircleShape)
-            .pointerInput(label, editMode) {
+            .pointerInput(label, editMode, touchScale) {
                 if (editMode) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
@@ -837,27 +859,32 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(if (editMode) label + "\\nTAP" else label, color = Color.White.copy(alpha = opacity), fontSize = if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+        Box(
+            Modifier.size(visualSize)
+                .graphicsLayer {
+                    val pressScale = if (isPressed) 0.93f else 1f
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .background(color.copy(alpha = color.alpha * opacity), CircleShape)
+                .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(if (editMode) label + "\\nTAP" else label, color = Color.White.copy(alpha = opacity), fontSize = if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
-private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
+private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
     val view = LocalView.current
     var isPressed by remember(label) { mutableStateOf(false) }
+    val visualWidth = (if (small) 78.dp else 62.dp) * scale
+    val visualHeight = (if (small) 28.dp else 62.dp) * scale
     Box(
-        Modifier
-            .size((if (small) 78.dp else 62.dp) * scale, (if (small) 28.dp else 62.dp) * scale)
-            .then(modifier)
-            .graphicsLayer {
-                val pressScale = if (isPressed) 0.93f else 1f
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
-            .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
-            .pointerInput(label, editMode) {
+        Modifier.size(visualWidth * touchScale, visualHeight * touchScale).then(modifier)
+            .pointerInput(label, editMode, touchScale) {
                 if (editMode) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
@@ -881,6 +908,19 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(if (editMode) label + "\\nHOLD" else label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+        Box(
+            Modifier.size(visualWidth, visualHeight)
+                .graphicsLayer {
+                    val pressScale = if (isPressed) 0.93f else 1f
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
+                .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(if (editMode) label + "\\nHOLD" else label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
+
