@@ -36,6 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -227,6 +230,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     val bits = remember { AtomicInteger(0) }
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showCheats by remember { mutableStateOf(false) }
+    var cheatText by remember { mutableStateOf("") }
+    val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
+    val cheatKey = remember(game.absolutePath) { game.absolutePath }
 
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
@@ -247,7 +254,14 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         error = null
         loaded = false
         val ok = engine.loadRom(game, context.filesDir.absolutePath, File(context.filesDir, "saves").apply { mkdirs() }.absolutePath) { }
-        if (ok) loaded = true else error = engine.lastError().ifBlank { "游戏加载失败" }
+        if (ok) {
+            loaded = true
+            cheatText = cheatPrefs.getString(cheatKey, "") ?: ""
+            engine.resetCheats()
+            cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, code ->
+                engine.setCheat(index, true, code)
+            }
+        } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
     DisposableEffect(Unit) {
         onDispose { engine.unload() }
@@ -298,8 +312,44 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
-        Text("退出", color = Color(0xCCFFFFFF), fontSize = 13.sp,
-            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp).clickable { onExit() })
+        Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("金手指", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { showCheats = true })
+            Text("退出", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { onExit() })
+        }
+        if (showCheats) {
+            AlertDialog(
+                onDismissRequest = { showCheats = false },
+                title = { Text("当前游戏金手指") },
+                text = {
+                    Column {
+                        Text("每行填写一条 FCEUmm 作弊码（Game Genie 或 xxxx:xx 格式）", fontSize = 12.sp)
+                        OutlinedTextField(
+                            value = cheatText,
+                            onValueChange = { cheatText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 4,
+                            maxLines = 8,
+                            placeholder = { Text("每行一条作弊码") }
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val codes = cheatText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        engine.resetCheats()
+                        codes.forEachIndexed { index, code -> engine.setCheat(index, true, code) }
+                        cheatPrefs.edit().putString(cheatKey, codes.joinToString("\n")).apply()
+                        cheatText = codes.joinToString("\n")
+                        showCheats = false
+                    }) { Text("保存并启用") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCheats = false }) { Text("取消") }
+                }
+            )
+        }
     }
 }
 
