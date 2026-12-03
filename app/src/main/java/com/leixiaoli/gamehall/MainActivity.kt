@@ -109,7 +109,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             var skipped = 0
             val failures = mutableListOf<String>()
             uris.forEach { uri ->
-                var target: File? = null
+                var createdFile: File? = null
                 try {
                     val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
                     if (!name.endsWith(".nes", true)) {
@@ -117,7 +117,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         failures.add("$name：格式不支持")
                     } else {
                         val safeName = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
-                        target = uniqueFile(directory, safeName)
+                        val target = uniqueFile(directory, safeName)
+                        createdFile = target
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             target.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("无法读取文件")
@@ -127,7 +128,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         if (!valid) {
                             target.delete()
-                            target = null
+                            createdFile = null
                             skipped++
                             failures.add("$name：文件头无效")
                         } else {
@@ -136,7 +137,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 } catch (e: Exception) {
-                    target?.delete()
+                    createdFile?.delete()
                     skipped++
                     failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
                 }
