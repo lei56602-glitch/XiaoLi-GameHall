@@ -19,7 +19,7 @@ GitHub Actions 会在推送代码后自动构建 Debug APK。构建产物在 Act
 
 ## 开发状态
 
-当前提交是 Android 工程基础骨架，先实现文件导入和本地游戏列表。FC 模拟核心尚未集成，因此当前游戏运行页面只是控制层原型，暂时不能实际运行 ROM。下一阶段将接入并验证 NES 核心，再打通画面、声音和触控输入。
+当前版本已集成 FCEUmm（libretro-fceumm）原生核心源码构建流程，并接入 JNI、独立模拟线程、AudioTrack 音频输出、SurfaceView 视频输出和触屏按键输入。正在通过 GitHub Actions 进行首次完整构建与兼容性验证；构建通过不等于所有 ROM 均已实机验证。
 
 ## License
 
