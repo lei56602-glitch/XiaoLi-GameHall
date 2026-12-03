@@ -171,8 +171,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
-    var showExitConfirm by remember { mutableStateOf(false) }
-    BackHandler(enabled = currentGame != null && !showExitConfirm) { showExitConfirm = true }
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
     if (currentGame == null) {
@@ -284,6 +282,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    BackHandler(enabled = !showExitConfirm) { showExitConfirm = true }
     var editMode by remember { mutableStateOf(false) }
     val cheatEntries = remember { mutableStateListOf<CheatEntry>() }
     var cheatDraftName by remember { mutableStateOf("") }
