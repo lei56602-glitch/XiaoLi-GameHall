@@ -304,7 +304,15 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
         else contentH = (uint32_t)(dstW / targetAspect);
         const uint32_t offsetX = (dstW - contentW) / 2;
         const uint32_t offsetY = (dstH - contentH) / 2;
-        memset(dst, 0, (size_t)dstStride * dstH);
+        for (uint32_t y = 0; y < dstH; ++y) {
+            uint8_t* row = dst + y * dstStride;
+            for (uint32_t x = 0; x < dstW; ++x) {
+                row[x * 4 + 0] = 0;
+                row[x * 4 + 1] = 0;
+                row[x * 4 + 2] = 0;
+                row[x * 4 + 3] = 0xFF;
+            }
+        }
         const float sx = (float)w / (float)contentW;
         const float sy = (float)h / (float)contentH;
         for (uint32_t y = 0; y < contentH; ++y) {
