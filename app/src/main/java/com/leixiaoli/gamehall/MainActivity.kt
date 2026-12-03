@@ -795,10 +795,25 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                 fun sendDirection(point: Offset) {
                     val dx = (point.x - origin.x) / radius
                     val dy = (point.y - origin.y) / radius
-                    updateAxis("LEFT", dx)
-                    updateAxis("RIGHT", dx)
-                    updateAxis("UP", dy)
-                    updateAxis("DOWN", dy)
+                    val dead = 0.22f
+                    if (hypot(dx, dy) < dead) {
+                        active.toList().forEach { onDirection(it, false) }
+                        active.clear()
+                        return
+                    }
+                    // 只保留绝对值更大的那一轴
+                    val next = if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                        if (dx > 0) setOf("RIGHT") else setOf("LEFT")
+                    } else {
+                        if (dy > 0) setOf("DOWN") else setOf("UP")
+                    }
+                    active.toList().filter { it !in next }.forEach { onDirection(it, false) }
+                    next.filter { it !in active }.forEach {
+                        onDirection(it, true)
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    active.clear()
+                    active.addAll(next)
                 }
 
                 sendDirection(origin)
