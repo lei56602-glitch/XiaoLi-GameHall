@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -561,6 +562,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 @Composable
 private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Float = 1f, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onDirection: (String, Boolean) -> Unit) {
     val density = LocalDensity.current.density
+    val view = LocalView.current
     var center by remember { mutableStateOf<Offset?>(null) }
     var knob by remember { mutableStateOf<Offset?>(null) }
 
@@ -584,7 +586,10 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                     val threshold = if (wasActive) 0.16f else 0.23f
                     val nowActive = if (name == "LEFT" || name == "UP") amount < -threshold else amount > threshold
                     if (nowActive != wasActive) {
-                        if (nowActive) active.add(name) else active.remove(name)
+                        if (nowActive) {
+                            active.add(name)
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        } else active.remove(name)
                         onDirection(name, nowActive)
                     }
                 }
@@ -642,10 +647,16 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
             drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head + px * head, ey - uy * head + py * head), 3.dp.toPx(), StrokeCap.Round)
             drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head - px * head, ey - uy * head - py * head), 3.dp.toPx(), StrokeCap.Round)
         }
+        // 八方向指示，斜向输入与横纵方向采用相同的方向门限。
+        val diagonal = 0.7071067f
         arrow(0f, -1f)
-        arrow(0f, 1f)
-        arrow(-1f, 0f)
+        arrow(diagonal, -diagonal)
         arrow(1f, 0f)
+        arrow(diagonal, diagonal)
+        arrow(0f, 1f)
+        arrow(-diagonal, diagonal)
+        arrow(-1f, 0f)
+        arrow(-diagonal, -diagonal)
 
         drawCircle(Color(0xCC347BCB).copy(alpha = 0xCC / 255f * opacity), radius * 0.34f, thumb)
         drawCircle(Color(0xDDEAF4FF).copy(alpha = 0xDD / 255f * opacity), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
@@ -655,12 +666,19 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
 @Composable
 private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
+    val view = LocalView.current
+    var isPressed by remember(label) { mutableStateOf(false) }
     Box(
         Modifier
             .size(62.dp * scale)
             .then(modifier)
+            .graphicsLayer {
+                val pressScale = if (isPressed) 0.93f else 1f
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .background(color.copy(alpha = color.alpha * opacity), CircleShape)
-            .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), CircleShape)
+            .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), CircleShape)
             .pointerInput(label, editMode) {
                 if (editMode) {
                     detectDragGestures { change, dragAmount ->
@@ -669,15 +687,18 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
                     }
                 } else awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onPress(true)
                     down.consume()
-                    Handler(Looper.getMainLooper()).postDelayed({ onPress(false) }, 80)
+                    Handler(Looper.getMainLooper()).postDelayed({ onPress(false); isPressed = false }, 100)
                     while (true) {
                         val event = awaitPointerEvent()
                         val pointer = event.changes.firstOrNull { it.id == down.id }
                         if (pointer == null || !pointer.pressed) break
                         pointer.consume()
                     }
+                    isPressed = false
                     onPress(false)
                 }
             },
@@ -690,12 +711,19 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
 @Composable
 private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
+    val view = LocalView.current
+    var isPressed by remember(label) { mutableStateOf(false) }
     Box(
         Modifier
             .size((if (small) 78.dp else 62.dp) * scale, (if (small) 28.dp else 62.dp) * scale)
             .then(modifier)
+            .graphicsLayer {
+                val pressScale = if (isPressed) 0.93f else 1f
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
-            .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
+            .border(if (isPressed) 2.dp else 1.dp, Color.White.copy(alpha = (if (isPressed) 0.95f else 0.48f) * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
             .pointerInput(label, editMode) {
                 if (editMode) {
                     detectDragGestures { change, dragAmount ->
@@ -704,6 +732,8 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                     }
                 } else awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onPress(true)
                     down.consume()
                     while (true) {
@@ -712,6 +742,7 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                         if (pointer == null || !pointer.pressed) break
                         pointer.consume()
                     }
+                    isPressed = false
                     onPress(false)
                 }
             },
