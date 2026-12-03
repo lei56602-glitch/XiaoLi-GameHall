@@ -29,6 +29,8 @@ class NesEngine private constructor() {
     val frameBuffer = IntArray(256 * 240)
 
     private val running = AtomicBoolean(false)
+    private val padBits = java.util.concurrent.atomic.AtomicInteger(0)
+    private val turboB = AtomicBoolean(false)
     private var thread: Thread? = null
     private var audioTrack: AudioTrack? = null
     private val audioBuf = ShortArray(8192) // pulled per frame, ~93ms @44.1k stereo
@@ -76,6 +78,7 @@ class NesEngine private constructor() {
 
         running.set(true)
         thread = thread(name = "nescore-loop", isDaemon = true) {
+            var frameCounter = 0
             while (running.get()) {
                 if (_paused) {
                     // Paused: drain audio to prevent buffer overflow, but don't step the core
@@ -89,7 +92,13 @@ class NesEngine private constructor() {
 
                 val t0 = System.nanoTime()
 
+                val rawPad = padBits.get()
+                val framePad = if (turboB.get() && (rawPad and 0x02) != 0 && frameCounter % 6 >= 3) {
+                    rawPad and 0xFD
+                } else rawPad
+                NesNative.setPad1(framePad)
                 NesNative.runFrame()
+                frameCounter++
 
                 // Only copy the frame buffer to Kotlin if we DON'T have a
                 // hardware-accelerated surface (the native code already blitted
@@ -209,6 +218,9 @@ class NesEngine private constructor() {
     fun reset(hard: Boolean = false) = NesNative.reset(hard)
 
     fun unload() {
+        padBits.set(0)
+        turboB.set(false)
+        NesNative.setPad1(0)
         stop()
         stopAudio()
         setSurface(null)
@@ -220,7 +232,8 @@ class NesEngine private constructor() {
 
     fun shutdown() = unload()
 
-    fun setPad1(bits: Int) = NesNative.setPad1(bits)
+    fun setPad1(bits: Int) { padBits.set(bits) }
+    fun setTurboB(enabled: Boolean) { turboB.set(enabled) }
     fun setRegion(region: Int) = NesNative.setRegion(region)
     fun setSampleRate(rate: Int) = NesNative.setSampleRate(rate)
     fun saveState(slot: Int, dst: File) = NesNative.saveState(slot, dst.absolutePath)
