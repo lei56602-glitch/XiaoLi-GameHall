@@ -528,7 +528,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
             } else awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val origin = down.position
-                val radius = 68.dp.toPx() * scale * scale
+                val radius = 68.dp.toPx() * scale
                 center = origin
                 knob = origin
 
@@ -571,9 +571,9 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
             }
         }
     ) {
-        val base = center ?: return@Canvas
+        val base = center ?: if (editMode) Offset(size.width / 2f, size.height / 2f) else return@Canvas
         val thumb = knob ?: base
-        val radius = 68.dp.toPx()
+        val radius = 68.dp.toPx() * scale
         drawCircle(Color(0x663C4A60).copy(alpha = 0x66 / 255f * opacity), radius, base)
         drawCircle(Color(0xAA9CB2D0).copy(alpha = 0xAA / 255f * opacity), radius, base, style = Stroke(2.dp.toPx()))
         drawCircle(Color(0x337EA4D8).copy(alpha = 0x33 / 255f * opacity), radius * 0.68f, base, style = Stroke(1.dp.toPx()))
@@ -637,7 +637,7 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = opacity), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(if (editMode) label + "\\nTAP" else label, color = Color.White.copy(alpha = opacity), fontSize = if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -671,6 +671,6 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else 19.sp, fontWeight = FontWeight.Bold)
+        Text(if (editMode) label + "\\nHOLD" else label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else if (editMode) 12.sp else 19.sp, fontWeight = FontWeight.Bold)
     }
 }
