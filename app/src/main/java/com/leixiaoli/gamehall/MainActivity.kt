@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,11 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.NesEngine
 import java.io.File
@@ -247,8 +251,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }
                 }
             )
-            DPad(
-                Modifier.align(Alignment.CenterStart).padding(start = 24.dp),
+            FloatingJoystick(
+                Modifier.align(Alignment.CenterStart).fillMaxSize(0.56f),
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
@@ -256,12 +260,13 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // 上排为连续操作（B：奔跑/开火），下排为单次操作（A：跳跃）
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("X", Color(0xCC347BCB)) { down -> update("X", down, A) }
+                    HoldButton("B", Color(0xCC299C78)) { down -> update("B", down, B) }
                     HoldButton("Y", Color(0xCCB64A4A)) { down -> update("Y", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("B", Color(0xCC299C78)) { down -> update("B", down, B) }
+                    HoldButton("X", Color(0xCC347BCB)) { down -> update("X", down, A) }
                     HoldButton("A", Color(0xCC347BCB)) { down -> update("A", down, A) }
                 }
             }
@@ -281,35 +286,81 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun DPad(modifier: Modifier, onDirection: (String, Boolean) -> Unit) {
-    Box(
-        modifier.size(156.dp).background(Color(0x553C4A60), CircleShape)
-            .border(1.dp, Color(0x557E91AC), CircleShape)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    fun setAt(point: Offset) {
-                        val x = point.x / size.width
-                        val y = point.y / size.height
-                        onDirection("LEFT", x < 0.40f)
-                        onDirection("RIGHT", x > 0.60f)
-                        onDirection("UP", y < 0.40f)
-                        onDirection("DOWN", y > 0.60f)
-                    }
-                    setAt(down.position)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
-                        setAt(pointer.position)
-                        pointer.consume()
-                    }
-                    listOf("LEFT", "RIGHT", "UP", "DOWN").forEach { onDirection(it, false) }
+private fun FloatingJoystick(modifier: Modifier, onDirection: (String, Boolean) -> Unit) {
+    var center by remember { mutableStateOf<Offset?>(null) }
+    var knob by remember { mutableStateOf<Offset?>(null) }
+
+    Canvas(
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val origin = down.position
+                val radius = 68.dp.toPx()
+                center = origin
+                knob = origin
+
+                fun sendDirection(point: Offset) {
+                    val dx = (point.x - origin.x) / radius
+                    val dy = (point.y - origin.y) / radius
+                    val deadZone = 0.22f
+                    onDirection("LEFT", dx < -deadZone)
+                    onDirection("RIGHT", dx > deadZone)
+                    onDirection("UP", dy < -deadZone)
+                    onDirection("DOWN", dy > deadZone)
                 }
-            },
-        contentAlignment = Alignment.Center
+
+                sendDirection(origin)
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pointer = event.changes.firstOrNull { it.id == down.id }
+                    if (pointer == null || !pointer.pressed) break
+                    val delta = pointer.position - origin
+                    val distance = hypot(delta.x, delta.y)
+                    val limited = if (distance > radius) delta * (radius / distance) else delta
+                    val next = origin + limited
+                    knob = next
+                    sendDirection(pointer.position)
+                    pointer.consume()
+                }
+
+                listOf("LEFT", "RIGHT", "UP", "DOWN").forEach { onDirection(it, false) }
+                center = null
+                knob = null
+            }
+        }
     ) {
-        Text("＋", color = Color(0xFFDDE7F5), fontSize = 68.sp, fontWeight = FontWeight.Light)
+        val base = center ?: return@Canvas
+        val thumb = knob ?: base
+        val radius = 68.dp.toPx()
+        drawCircle(Color(0x663C4A60), radius, base)
+        drawCircle(Color(0xAA9CB2D0), radius, base, style = Stroke(2.dp.toPx()))
+        drawCircle(Color(0x337EA4D8), radius * 0.68f, base, style = Stroke(1.dp.toPx()))
+
+        // 四个方向箭头常显在摇杆底盘上，拇指推动圆形摇杆帽。
+        val arrowColor = Color(0xFFDDE7F5)
+        val arrowLength = radius * 0.58f
+        val shaft = radius * 0.34f
+        val head = radius * 0.12f
+        fun arrow(dx: Float, dy: Float) {
+            val ux = dx
+            val uy = dy
+            val px = -uy
+            val py = ux
+            val sx = base.x + ux * shaft
+            val sy = base.y + uy * shaft
+            val ex = base.x + ux * arrowLength
+            val ey = base.y + uy * arrowLength
+            drawLine(arrowColor, Offset(sx, sy), Offset(ex, ey), 3.dp.toPx(), StrokeCap.Round)
+            drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head + px * head, ey - uy * head + py * head), 3.dp.toPx(), StrokeCap.Round)
+            drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head - px * head, ey - uy * head - py * head), 3.dp.toPx(), StrokeCap.Round)
+        }
+        arrow(0f, -1f)
+        arrow(0f, 1f)
+        arrow(-1f, 0f)
+        arrow(1f, 0f)
+
+        drawCircle(Color(0xCC347BCB), radius * 0.34f, thumb)
+        drawCircle(Color(0xDDEAF4FF), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
     }
 }
 
