@@ -418,14 +418,23 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirectio
                 center = origin
                 knob = origin
 
+                val active = mutableSetOf<String>()
+                fun updateAxis(name: String, amount: Float) {
+                    val wasActive = name in active
+                    val threshold = if (wasActive) 0.16f else 0.23f
+                    val nowActive = if (name == "LEFT" || name == "UP") amount < -threshold else amount > threshold
+                    if (nowActive != wasActive) {
+                        if (nowActive) active.add(name) else active.remove(name)
+                        onDirection(name, nowActive)
+                    }
+                }
                 fun sendDirection(point: Offset) {
                     val dx = (point.x - origin.x) / radius
                     val dy = (point.y - origin.y) / radius
-                    val deadZone = 0.22f
-                    onDirection("LEFT", dx < -deadZone)
-                    onDirection("RIGHT", dx > deadZone)
-                    onDirection("UP", dy < -deadZone)
-                    onDirection("DOWN", dy > deadZone)
+                    updateAxis("LEFT", dx)
+                    updateAxis("RIGHT", dx)
+                    updateAxis("UP", dy)
+                    updateAxis("DOWN", dy)
                 }
 
                 sendDirection(origin)
@@ -442,7 +451,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirectio
                     pointer.consume()
                 }
 
-                listOf("LEFT", "RIGHT", "UP", "DOWN").forEach { onDirection(it, false) }
+                active.toList().forEach { onDirection(it, false) }
                 center = null
                 knob = null
             }
