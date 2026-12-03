@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -239,6 +241,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
+    var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
     var cheatText by remember { mutableStateOf("") }
     val cheatEnabled = remember { mutableStateMapOf<Int, Boolean>() }
@@ -248,6 +251,13 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
     var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
     val layoutPrefix = remember(game.absolutePath) { "game_" + game.absolutePath.hashCode() }
+    var videoLayoutMode by remember { mutableStateOf(controlPrefs.getInt(layoutPrefix + "_video_mode", 0).coerceIn(0, 2)) }
+    var videoZoom by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_zoom", 1f).coerceIn(0.5f, 2f)) }
+    var videoOffsetX by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_x", 0f).coerceIn(-0.5f, 0.5f)) }
+    var videoOffsetY by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_y", 0f).coerceIn(-0.5f, 0.5f)) }
+    fun applyVideoLayout() {
+        engine.setVideoLayout(videoLayoutMode, videoZoom, videoOffsetX, videoOffsetY)
+    }
     val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
@@ -297,6 +307,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (ok) {
             loaded = true
             engine.setVideoFilter(videoFilter)
+            applyVideoLayout()
             cheatText = cheatPrefs.getString(cheatKey, "") ?: ""
             val savedEnabled = cheatPrefs.getStringSet(cheatKey + "_enabled", null)
             cheatEnabled.clear()
@@ -417,6 +428,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                     .apply()
                             }
                         }) { Text("恢复当前游戏默认布局") }
+                        TextButton(onClick = {
+                            showControlSettings = false
+                            showVideoLayoutSettings = true
+                        }) { Text("打开游戏画面布局调试  →") }
                         Text("画面滤镜（默认原始像素）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("原始像素", "扫描线", "CRT", "点阵", "XBR", "HQ2X", "HQ4X", "XBR+点阵", "4XBR", "4XBR+点阵", "HQ4X+点阵").forEachIndexed { index, name ->
                             TextButton(onClick = {
@@ -430,6 +445,60 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }
                 },
                 confirmButton = { TextButton(onClick = { showControlSettings = false }) { Text("完成") } }
+            )
+        }
+        if (showVideoLayoutSettings) {
+            AlertDialog(
+                onDismissRequest = { showVideoLayoutSettings = false },
+                title = { Text("游戏画面布局调试") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("画面显示模式", fontWeight = FontWeight.SemiBold)
+                        listOf("4:3 居中（完整画面）", "全屏拉伸（不留黑边）", "全屏铺满（保持比例，裁切边缘）").forEachIndexed { index, label ->
+                            TextButton(onClick = {
+                                videoLayoutMode = index
+                                controlPrefs.edit().putInt(layoutPrefix + "_video_mode", index).apply()
+                                applyVideoLayout()
+                            }) { Text((if (videoLayoutMode == index) "● " else "○ ") + label) }
+                        }
+                        Text("画面缩放：" + (videoZoom * 100).toInt() + "%")
+                        Slider(value = videoZoom, onValueChange = {
+                            videoZoom = it
+                            controlPrefs.edit().putFloat(layoutPrefix + "_video_zoom", it).apply()
+                            applyVideoLayout()
+                        }, valueRange = 0.5f..2f)
+                        Text("水平位置：" + (videoOffsetX * 100).toInt() + "%")
+                        Slider(value = videoOffsetX, onValueChange = {
+                            videoOffsetX = it
+                            controlPrefs.edit().putFloat(layoutPrefix + "_video_x", it).apply()
+                            applyVideoLayout()
+                        }, valueRange = -0.5f..0.5f)
+                        Text("垂直位置：" + (videoOffsetY * 100).toInt() + "%")
+                        Slider(value = videoOffsetY, onValueChange = {
+                            videoOffsetY = it
+                            controlPrefs.edit().putFloat(layoutPrefix + "_video_y", it).apply()
+                            applyVideoLayout()
+                        }, valueRange = -0.5f..0.5f)
+                        TextButton(onClick = {
+                            videoLayoutMode = 0
+                            videoZoom = 1f
+                            videoOffsetX = 0f
+                            videoOffsetY = 0f
+                            controlPrefs.edit()
+                                .putInt(layoutPrefix + "_video_mode", 0)
+                                .putFloat(layoutPrefix + "_video_zoom", 1f)
+                                .putFloat(layoutPrefix + "_video_x", 0f)
+                                .putFloat(layoutPrefix + "_video_y", 0f)
+                                .apply()
+                            applyVideoLayout()
+                        }) { Text("恢复默认画面布局") }
+                        Text("提示：全屏铺满会裁掉画面边缘；全屏拉伸会改变原始比例。", fontSize = 11.sp, color = Color(0xFF7B8798))
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showVideoLayoutSettings = false }) { Text("完成") } }
             )
         }
         if (showCheats) {
