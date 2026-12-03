@@ -266,8 +266,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     HoldButton("Y", Color(0xCCB64A4A)) { down -> update("Y", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("X", Color(0xCC347BCB)) { down -> update("X", down, A) }
-                    HoldButton("A", Color(0xCC347BCB)) { down -> update("A", down, A) }
+                    TapButton("X", Color(0xCC347BCB)) { down -> update("X", down, A) }
+                    TapButton("A", Color(0xCC347BCB)) { down -> update("A", down, A) }
                 }
             }
             Row(
@@ -361,6 +361,35 @@ private fun FloatingJoystick(modifier: Modifier, onDirection: (String, Boolean) 
 
         drawCircle(Color(0xCC347BCB), radius * 0.34f, thumb)
         drawCircle(Color(0xDDEAF4FF), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
+    }
+}
+
+@Composable
+private fun TapButton(label: String, color: Color, onPress: (Boolean) -> Unit) {
+    Box(
+        Modifier
+            .size(62.dp)
+            .background(color, CircleShape)
+            .border(1.dp, Color(0x88FFFFFF), CircleShape)
+            .pointerInput(label) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    onPress(true)
+                    down.consume()
+                    kotlinx.coroutines.delay(80)
+                    onPress(false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { it.id == down.id }
+                        if (pointer == null || !pointer.pressed) break
+                        pointer.consume()
+                    }
+                    onPress(false)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
     }
 }
 
