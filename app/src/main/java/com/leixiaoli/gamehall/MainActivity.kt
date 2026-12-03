@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -376,8 +379,7 @@ private fun TapButton(label: String, color: Color, onPress: (Boolean) -> Unit) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     onPress(true)
                     down.consume()
-                    kotlinx.coroutines.delay(80)
-                    onPress(false)
+                    Handler(Looper.getMainLooper()).postDelayed({ onPress(false) }, 80)
                     while (true) {
                         val event = awaitPointerEvent()
                         val pointer = event.changes.firstOrNull { it.id == down.id }
