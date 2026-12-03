@@ -419,10 +419,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 // A：连发射击，B：连发跳跃；C：单发射击，D：单次跳跃
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     HoldButton("A", Color(0xCC299C78), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
-                    TapButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
                     TapButton("D", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, touchScale = buttonTouchScale["D"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
                 }
             }
