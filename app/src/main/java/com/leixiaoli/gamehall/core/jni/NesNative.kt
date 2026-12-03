@@ -121,5 +121,8 @@ object NesNative {
      *   9  = 4XBR + dot (4xBR with dot overlay)
      *   10 = HQ4X + dot (HQ4X with dot overlay)
      */
+    @JvmStatic external fun setCheat(index: Int, enabled: Boolean, code: String)
+    @JvmStatic external fun resetCheats()
+
     @JvmStatic external fun setVideoFilter(filter: Int)
 }
