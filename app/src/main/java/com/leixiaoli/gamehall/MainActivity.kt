@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -231,9 +232,19 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showCheats by remember { mutableStateOf(false) }
+    var showControlSettings by remember { mutableStateOf(false) }
     var cheatText by remember { mutableStateOf("") }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
+    val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
+    var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
+    val buttonOpacity = remember {
+        mutableStateMapOf<String, Float>().apply {
+            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+                put(key, controlPrefs.getFloat("opacity_" + key, 1f).coerceIn(0.15f, 1f))
+            }
+        }
+    }
 
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
@@ -285,6 +296,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             )
             FloatingJoystick(
                 Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight(),
+                opacity = globalOpacity * (buttonOpacity["JOYSTICK"] ?: 1f),
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
@@ -294,29 +306,68 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             ) {
                 // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("A", Color(0xCC299C78)) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xCCB64A4A)) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f)) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f)) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("C", Color(0xCC347BCB)) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xCC347BCB)) { down -> update("D", down, A) }
+                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f)) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f)) { down -> update("D", down, A) }
                 }
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                HoldButton("SELECT", Color(0x885B6574), small = true) { down -> update("SELECT", down, SELECT) }
-                HoldButton("START", Color(0x885B6574), small = true) { down -> update("START", down, START) }
+                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f)) { down -> update("SELECT", down, SELECT) }
+                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f)) { down -> update("START", down, START) }
             }
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
         Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("设置", color = Color(0xCCFFFFFF), fontSize = 13.sp,
+                modifier = Modifier.clickable { showControlSettings = true })
             Text("金手指", color = Color(0xCCFFFFFF), fontSize = 13.sp,
                 modifier = Modifier.clickable { showCheats = true })
             Text("退出", color = Color(0xCCFFFFFF), fontSize = 13.sp,
                 modifier = Modifier.clickable { onExit() })
+        }
+        if (showControlSettings) {
+            AlertDialog(
+                onDismissRequest = { showControlSettings = false },
+                title = { Text("虚拟手柄透明度") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("全局透明度：" + (globalOpacity * 100).toInt() + "%")
+                        Slider(
+                            value = globalOpacity,
+                            onValueChange = {
+                                globalOpacity = it
+                                controlPrefs.edit().putFloat("global_opacity", it).apply()
+                            },
+                            valueRange = 0.15f..1f
+                        )
+                        Text("单独调节（在全局透明度基础上叠加）", fontSize = 12.sp)
+                        listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
+                            val value = buttonOpacity[key] ?: 1f
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (key == "JOYSTICK") "方向摇杆" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Slider(
+                                    value = value,
+                                    onValueChange = {
+                                        buttonOpacity[key] = it
+                                        controlPrefs.edit().putFloat("opacity_" + key, it).apply()
+                                    },
+                                    valueRange = 0.15f..1f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showControlSettings = false }) { Text("完成") } }
+            )
         }
         if (showCheats) {
             AlertDialog(
@@ -354,7 +405,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(modifier: Modifier, onDirection: (String, Boolean) -> Unit) {
+private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, onDirection: (String, Boolean) -> Unit) {
     var center by remember { mutableStateOf<Offset?>(null) }
     var knob by remember { mutableStateOf<Offset?>(null) }
 
@@ -400,12 +451,12 @@ private fun FloatingJoystick(modifier: Modifier, onDirection: (String, Boolean) 
         val base = center ?: return@Canvas
         val thumb = knob ?: base
         val radius = 68.dp.toPx()
-        drawCircle(Color(0x663C4A60), radius, base)
-        drawCircle(Color(0xAA9CB2D0), radius, base, style = Stroke(2.dp.toPx()))
-        drawCircle(Color(0x337EA4D8), radius * 0.68f, base, style = Stroke(1.dp.toPx()))
+        drawCircle(Color(0x663C4A60).copy(alpha = 0x66 / 255f * opacity), radius, base)
+        drawCircle(Color(0xAA9CB2D0).copy(alpha = 0xAA / 255f * opacity), radius, base, style = Stroke(2.dp.toPx()))
+        drawCircle(Color(0x337EA4D8).copy(alpha = 0x33 / 255f * opacity), radius * 0.68f, base, style = Stroke(1.dp.toPx()))
 
         // 四个方向箭头常显在摇杆底盘上，拇指推动圆形摇杆帽。
-        val arrowColor = Color(0xFFDDE7F5)
+        val arrowColor = Color(0xFFDDE7F5).copy(alpha = opacity)
         val arrowLength = radius * 0.58f
         val shaft = radius * 0.34f
         val head = radius * 0.12f
@@ -427,18 +478,18 @@ private fun FloatingJoystick(modifier: Modifier, onDirection: (String, Boolean) 
         arrow(-1f, 0f)
         arrow(1f, 0f)
 
-        drawCircle(Color(0xCC347BCB), radius * 0.34f, thumb)
-        drawCircle(Color(0xDDEAF4FF), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
+        drawCircle(Color(0xCC347BCB).copy(alpha = 0xCC / 255f * opacity), radius * 0.34f, thumb)
+        drawCircle(Color(0xDDEAF4FF).copy(alpha = 0xDD / 255f * opacity), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
     }
 }
 
 @Composable
-private fun TapButton(label: String, color: Color, onPress: (Boolean) -> Unit) {
+private fun TapButton(label: String, color: Color, opacity: Float = 1f, onPress: (Boolean) -> Unit) {
     Box(
         Modifier
             .size(62.dp)
-            .background(color, CircleShape)
-            .border(1.dp, Color(0x88FFFFFF), CircleShape)
+            .background(color.copy(alpha = color.alpha * opacity), CircleShape)
+            .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), CircleShape)
             .pointerInput(label) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -456,17 +507,17 @@ private fun TapButton(label: String, color: Color, onPress: (Boolean) -> Unit) {
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Color.White.copy(alpha = opacity), fontSize = 19.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun HoldButton(label: String, color: Color, small: Boolean = false, onPress: (Boolean) -> Unit) {
+private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, onPress: (Boolean) -> Unit) {
     Box(
         Modifier
             .size(if (small) 78.dp else 62.dp, if (small) 28.dp else 62.dp)
-            .background(color, if (small) RoundedCornerShape(18.dp) else CircleShape)
-            .border(1.dp, Color(0x88FFFFFF), if (small) RoundedCornerShape(18.dp) else CircleShape)
+            .background(color.copy(alpha = color.alpha * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
+            .border(1.dp, Color(0x88FFFFFF).copy(alpha = 0x88 / 255f * opacity), if (small) RoundedCornerShape(18.dp) else CircleShape)
             .pointerInput(label) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -483,6 +534,6 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, onPr
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = if (small) 9.sp else 19.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Color.White.copy(alpha = opacity), fontSize = if (small) 9.sp else 19.sp, fontWeight = FontWeight.Bold)
     }
 }
