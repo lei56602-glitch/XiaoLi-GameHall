@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.leixiaoli.gamehall"
     compileSdk = 37
-    ndkVersion = "26.3.11579264"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.leixiaoli.gamehall"
