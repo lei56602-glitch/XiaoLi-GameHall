@@ -116,7 +116,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         skipped++
                         failures.add("$name：格式不支持")
                     } else {
-                        val safeName = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                        val safeName = name.filter { it.isLetterOrDigit() || it in "._ -()" }
                         val target = uniqueFile(directory, safeName)
                         createdFile = target
                         context.contentResolver.openInputStream(uri)?.use { input ->
