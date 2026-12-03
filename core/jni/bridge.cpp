@@ -260,6 +260,19 @@ Java_com_leixiaoli_gamehall_core_jni_NesNative_videoHeight(JNIEnv*, jclass) {
     return nescore::Engine::instance().videoHeight();
 }
 
+// --- Game Genie / raw cheats ---
+JNIEXPORT void JNICALL
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setCheat(JNIEnv* env, jclass, jint index, jboolean enabled, jstring code) {
+    const char* ccode = code ? env->GetStringUTFChars(code, nullptr) : nullptr;
+    nescore::rom::setCheat(static_cast<unsigned>(index), enabled == JNI_TRUE, ccode ? ccode : "");
+    if (ccode) env->ReleaseStringUTFChars(code, ccode);
+}
+
+JNIEXPORT void JNICALL
+Java_com_leixiaoli_gamehall_core_jni_NesNative_resetCheats(JNIEnv*, jclass) {
+    nescore::rom::resetCheats();
+}
+
 // --- Video filter ---
 
 JNIEXPORT void JNICALL
