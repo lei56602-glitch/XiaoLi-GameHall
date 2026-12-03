@@ -284,6 +284,7 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
         return;
     }
 
+    const int filter = s_videoFilter.load(std::memory_order_relaxed);
     const int mode = s_videoLayoutMode.load(std::memory_order_relaxed);
     const float zoom = std::clamp(s_videoZoom.load(std::memory_order_relaxed), 0.5f, 2.0f);
     const float targetAspect = 4.0f / 3.0f;
@@ -328,9 +329,17 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
                 const float sx = (static_cast<float>(x) + 0.5f - rectX) / rectW;
                 if (sx < 0.0f || sx >= 1.0f) continue;
                 const uint32_t px = srcRow[std::min(static_cast<unsigned>(sx * w), w - 1)];
-                row[x * 4 + 0] = (px >> 16) & 0xFF;
-                row[x * 4 + 1] = (px >> 8) & 0xFF;
-                row[x * 4 + 2] = px & 0xFF;
+                float effect = 1.0f;
+                if ((filter == 1 || filter == 2) && (y & 1)) effect *= filter == 1 ? 0.72f : 0.62f;
+                if (filter == 2) {
+                    const float nx = (static_cast<float>(x) / dstW) * 2.0f - 1.0f;
+                    const float ny = (static_cast<float>(y) / dstH) * 2.0f - 1.0f;
+                    effect *= std::clamp(1.0f - 0.16f * (nx * nx + ny * ny), 0.68f, 1.0f);
+                }
+                if ((filter == 3 || filter == 7 || filter == 9 || filter == 10) && (x % 3 == 1) && (y % 3 == 1)) effect *= 0.72f;
+                row[x * 4 + 0] = static_cast<uint8_t>(((px >> 16) & 0xFF) * effect);
+                row[x * 4 + 1] = static_cast<uint8_t>(((px >> 8) & 0xFF) * effect);
+                row[x * 4 + 2] = static_cast<uint8_t>((px & 0xFF) * effect);
                 row[x * 4 + 3] = 0xFF;
             }
         }
@@ -347,9 +356,17 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
                 const float sx = (static_cast<float>(x) + 0.5f - rectX) / rectW;
                 if (sx < 0.0f || sx >= 1.0f) continue;
                 const uint32_t px = srcRow[std::min(static_cast<unsigned>(sx * w), w - 1)];
-                const uint16_t rr = ((px >> 16) & 0xF8) >> 3;
-                const uint16_t gg = ((px >> 8) & 0xFC) >> 2;
-                const uint16_t bb = (px & 0xF8) >> 3;
+                float effect = 1.0f;
+                if ((filter == 1 || filter == 2) && (y & 1)) effect *= filter == 1 ? 0.72f : 0.62f;
+                if (filter == 2) {
+                    const float nx = (static_cast<float>(x) / dstW) * 2.0f - 1.0f;
+                    const float ny = (static_cast<float>(y) / dstH) * 2.0f - 1.0f;
+                    effect *= std::clamp(1.0f - 0.16f * (nx * nx + ny * ny), 0.68f, 1.0f);
+                }
+                if ((filter == 3 || filter == 7 || filter == 9 || filter == 10) && (x % 3 == 1) && (y % 3 == 1)) effect *= 0.72f;
+                const uint16_t rr = static_cast<uint16_t>((((px >> 16) & 0xF8) >> 3) * effect);
+                const uint16_t gg = static_cast<uint16_t>((((px >> 8) & 0xFC) >> 2) * effect);
+                const uint16_t bb = static_cast<uint16_t>(((px & 0xF8) >> 3) * effect);
                 row[x] = (rr << 11) | (gg << 5) | bb;
             }
         }
@@ -1027,9 +1044,8 @@ void setVideoFilter(int filter) {
     // edge detection to produce smooth, artifact-free pixel art upscaling.
     // For HQ2X (5) and HQ4X (6), the HQX scaler runs in cb_video with YUV
     // pattern detection and cross-diagonal interpolation rules.
-    // For scanline/CRT/dot, the visual effect is a GPU-accelerated Compose
-    // overlay drawn on top of the SurfaceView. XBR+dot (7) combines the C++
-    // XBR upscale with the Compose dot overlay.
+    // Scanline, CRT vignette and dot-matrix effects are applied during the
+    // final surface blit so they also work on the hardware-accelerated path.
 }
 
 } // namespace nescore::rom
