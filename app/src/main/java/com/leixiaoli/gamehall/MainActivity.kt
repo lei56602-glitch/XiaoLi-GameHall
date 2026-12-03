@@ -238,8 +238,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
         var value = 0
-        if (pressed["A"] == true || pressed["X"] == true) value = value or A
-        if (pressed["B"] == true || pressed["Y"] == true) value = value or B
+        if (pressed["C"] == true || pressed["D"] == true) value = value or A
+        if (pressed["A"] == true || pressed["B"] == true) value = value or B
         if (pressed["SELECT"] == true) value = value or SELECT
         if (pressed["START"] == true) value = value or START
         if (pressed["UP"] == true) value = value or UP
@@ -292,14 +292,14 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // 上排为连续操作（B：奔跑/开火），下排为单次操作（A：跳跃）
+                // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("B", Color(0xCC299C78)) { down -> update("B", down, B) }
-                    HoldButton("Y", Color(0xCCB64A4A)) { down -> update("Y", down, B) }
+                    HoldButton("A", Color(0xCC299C78)) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A)) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("X", Color(0xCC347BCB)) { down -> update("X", down, A) }
-                    TapButton("A", Color(0xCC347BCB)) { down -> update("A", down, A) }
+                    TapButton("C", Color(0xCC347BCB)) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB)) { down -> update("D", down, A) }
                 }
             }
             Row(
