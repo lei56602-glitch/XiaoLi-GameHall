@@ -119,7 +119,7 @@ JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_nesstation_app_core_jni_NesNative_loadRom(JNIEnv* env, jclass, jstring path) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_loadRom(JNIEnv* env, jclass, jstring path) {
     const char* cpath = env->GetStringUTFChars(path, nullptr);
     bool ok = nescore::Engine::instance().loadRom(cpath ? cpath : "");
     if (cpath) env->ReleaseStringUTFChars(path, cpath);
@@ -127,42 +127,42 @@ Java_com_nesstation_app_core_jni_NesNative_loadRom(JNIEnv* env, jclass, jstring 
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_unload(JNIEnv*, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_unload(JNIEnv*, jclass) {
     nescore::Engine::instance().unload();
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_reset(JNIEnv*, jclass, jboolean hard) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_reset(JNIEnv*, jclass, jboolean hard) {
     nescore::Engine::instance().reset(hard == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_runFrame(JNIEnv*, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_runFrame(JNIEnv*, jclass) {
     nescore::Engine::instance().runFrame();
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setPad1(JNIEnv*, jclass, jint bits) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setPad1(JNIEnv*, jclass, jint bits) {
     nescore::Engine::instance().setPad1(bits);
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setRegion(JNIEnv*, jclass, jint region) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setRegion(JNIEnv*, jclass, jint region) {
     nescore::Engine::instance().setRegion(region);
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setSampleRate(JNIEnv*, jclass, jint rate) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setSampleRate(JNIEnv*, jclass, jint rate) {
     nescore::Engine::instance().setSampleRate(rate);
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setFastForward(JNIEnv*, jclass, jboolean on) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setFastForward(JNIEnv*, jclass, jboolean on) {
     nescore::Engine::instance().setFastForward(on == JNI_TRUE);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_nesstation_app_core_jni_NesNative_saveState(JNIEnv* env, jclass, jint slot, jstring path) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_saveState(JNIEnv* env, jclass, jint slot, jstring path) {
     const char* cpath = env->GetStringUTFChars(path, nullptr);
     nescore::Engine::instance().saveState(slot, cpath ? cpath : "");
     if (cpath) env->ReleaseStringUTFChars(path, cpath);
@@ -170,7 +170,7 @@ Java_com_nesstation_app_core_jni_NesNative_saveState(JNIEnv* env, jclass, jint s
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_nesstation_app_core_jni_NesNative_loadState(JNIEnv* env, jclass, jint slot, jstring path) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_loadState(JNIEnv* env, jclass, jint slot, jstring path) {
     const char* cpath = env->GetStringUTFChars(path, nullptr);
     bool ok = nescore::Engine::instance().loadState(slot, cpath ? cpath : "");
     if (cpath) env->ReleaseStringUTFChars(path, cpath);
@@ -178,7 +178,7 @@ Java_com_nesstation_app_core_jni_NesNative_loadState(JNIEnv* env, jclass, jint s
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_nesstation_app_core_jni_NesNative_getFrameBuffer(JNIEnv* env, jclass, jintArray out) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_getFrameBuffer(JNIEnv* env, jclass, jintArray out) {
     if (!out) return JNI_FALSE;
     jsize len = env->GetArrayLength(out);
     if (len < 256 * 240) return JNI_FALSE;
@@ -191,7 +191,7 @@ Java_com_nesstation_app_core_jni_NesNative_getFrameBuffer(JNIEnv* env, jclass, j
 }
 
 JNIEXPORT jint JNICALL
-Java_com_nesstation_app_core_jni_NesNative_readAudio(JNIEnv* env, jclass, jshortArray out) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_readAudio(JNIEnv* env, jclass, jshortArray out) {
     if (!out) return 0;
     jsize len = env->GetArrayLength(out);
     if (len < 2) return 0;
@@ -205,12 +205,12 @@ Java_com_nesstation_app_core_jni_NesNative_readAudio(JNIEnv* env, jclass, jshort
 }
 
 JNIEXPORT jint JNICALL
-Java_com_nesstation_app_core_jni_NesNative_audioSampleRate(JNIEnv*, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_audioSampleRate(JNIEnv*, jclass) {
     return nescore::Engine::instance().audioSampleRate();
 }
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setPaths(JNIEnv* env, jclass, jstring systemDir, jstring saveDir) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setPaths(JNIEnv* env, jclass, jstring systemDir, jstring saveDir) {
     const char* sys = systemDir ? env->GetStringUTFChars(systemDir, nullptr) : nullptr;
     const char* sav = saveDir   ? env->GetStringUTFChars(saveDir,   nullptr) : nullptr;
     nescore::Engine::instance().setPaths(sys ? sys : "", sav ? sav : "");
@@ -219,14 +219,14 @@ Java_com_nesstation_app_core_jni_NesNative_setPaths(JNIEnv* env, jclass, jstring
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_nesstation_app_core_jni_NesNative_lastError(JNIEnv* env, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_lastError(JNIEnv* env, jclass) {
     return env->NewStringUTF(nescore::Engine::instance().lastError().c_str());
 }
 
 // --- Hardware-accelerated rendering ---
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setSurface(JNIEnv* env, jclass, jobject surface) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setSurface(JNIEnv* env, jclass, jobject surface) {
     ANativeWindow* win = nullptr;
     if (surface) {
         win = ANativeWindow_fromSurface(env, surface);
@@ -240,7 +240,7 @@ Java_com_nesstation_app_core_jni_NesNative_setSurface(JNIEnv* env, jclass, jobje
 // --- Core options ---
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setCoreOption(JNIEnv* env, jclass, jstring key, jstring value) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setCoreOption(JNIEnv* env, jclass, jstring key, jstring value) {
     const char* ckey = key ? env->GetStringUTFChars(key, nullptr) : nullptr;
     const char* cval = value ? env->GetStringUTFChars(value, nullptr) : nullptr;
     nescore::Engine::instance().setCoreOption(ckey ? ckey : "", cval ? cval : "");
@@ -251,19 +251,19 @@ Java_com_nesstation_app_core_jni_NesNative_setCoreOption(JNIEnv* env, jclass, js
 // --- Video geometry ---
 
 JNIEXPORT jint JNICALL
-Java_com_nesstation_app_core_jni_NesNative_videoWidth(JNIEnv*, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_videoWidth(JNIEnv*, jclass) {
     return nescore::Engine::instance().videoWidth();
 }
 
 JNIEXPORT jint JNICALL
-Java_com_nesstation_app_core_jni_NesNative_videoHeight(JNIEnv*, jclass) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_videoHeight(JNIEnv*, jclass) {
     return nescore::Engine::instance().videoHeight();
 }
 
 // --- Video filter ---
 
 JNIEXPORT void JNICALL
-Java_com_nesstation_app_core_jni_NesNative_setVideoFilter(JNIEnv*, jclass, jint filter) {
+Java_com_leixiaoli_gamehall_core_jni_NesNative_setVideoFilter(JNIEnv*, jclass, jint filter) {
     nescore::Engine::instance().setVideoFilter(filter);
 }
 
