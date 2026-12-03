@@ -96,5 +96,7 @@ void videoAspectRatio(int& num, int& den);
 //   3 = dot (LCD dot grid)
 //   4 = XBR (edge-preserving smooth scaling)
 void setVideoFilter(int filter);
+void setCheat(unsigned index, bool enabled, const std::string& code);
+void resetCheats();
 
 } // namespace nescore::rom
