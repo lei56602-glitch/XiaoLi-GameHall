@@ -7,12 +7,12 @@ plugins {
 android {
     namespace = "com.leixiaoli.gamehall"
     compileSdk = 35
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.leixiaoli.gamehall"
         minSdk = 23
         targetSdk = 35
-        ndkVersion = "26.3.11579264"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
