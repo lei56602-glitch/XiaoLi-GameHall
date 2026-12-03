@@ -832,8 +832,22 @@ void resetEmulation(bool /*hard*/) {
     // R button press is needed.
 }
 
+static std::mutex s_cheatMtx;
+
+void setCheat(unsigned index, bool enabled, const std::string& code) {
+    std::lock_guard<std::mutex> lk(s_cheatMtx);
+    if (!s_loaded) return;
+    retro_cheat_set(index, enabled, code.c_str());
+}
+
+void resetCheats() {
+    std::lock_guard<std::mutex> lk(s_cheatMtx);
+    if (s_loaded) retro_cheat_reset();
+}
+
 void stepFrame() {
     if (!s_loaded) return;
+    std::lock_guard<std::mutex> lk(s_cheatMtx);
     retro_run();
 }
 
