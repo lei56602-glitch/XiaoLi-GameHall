@@ -43,7 +43,9 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-37.0"
           test -d "$ANDROID_HOME/platforms/android-37.0"
-          ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
+          rm -rf "$ANDROID_HOME/platforms/android-37"
+          cp -a "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
