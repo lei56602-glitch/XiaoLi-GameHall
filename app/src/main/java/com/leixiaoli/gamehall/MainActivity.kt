@@ -296,6 +296,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var showPauseMenu by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var pauseMessage by remember { mutableStateOf("游戏已暂停") }
+    val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
     BackHandler {
         when {
@@ -322,7 +323,6 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var cheatDraftError by remember { mutableStateOf<String?>(null) }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
-    val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
     var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
     val layoutPrefix = remember(game.absolutePath) { "game_" + game.absolutePath.hashCode() }
