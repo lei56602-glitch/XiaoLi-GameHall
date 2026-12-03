@@ -248,13 +248,6 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
     var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
     val layoutPrefix = remember(game.absolutePath) { "game_" + game.absolutePath.hashCode() }
-    val buttonOpacity = remember(game.absolutePath) {
-        mutableStateMapOf<String, Float>().apply {
-            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
-                put(key, controlPrefs.getFloat(layoutPrefix + "_opacity_" + key, 1f).coerceIn(0.15f, 1f))
-            }
-        }
-    }
     val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
@@ -293,6 +286,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
         bits.set(value)
+        engine.setTurboB(pressed["A"] == true || pressed["B"] == true)
         engine.setPad1(value)
     }
 
@@ -338,7 +332,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             FloatingJoystick(
                 Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).fillMaxHeight()
                     .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp),
-                opacity = globalOpacity * (buttonOpacity["JOYSTICK"] ?: 1f),
+                opacity = globalOpacity,
                 scale = buttonScale["JOYSTICK"] ?: 1f,
                 editMode = editMode,
                 onMove = { moveControl("JOYSTICK", it) },
@@ -351,20 +345,20 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             ) {
                 // A/B 上排连续操作映射 FC B；C/D 下排单次操作映射 FC A
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity * (buttonOpacity["A"] ?: 1f), scale = buttonScale["A"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity * (buttonOpacity["B"] ?: 1f), scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xCC299C78), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xCCB64A4A), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["C"] ?: 1f), scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity * (buttonOpacity["D"] ?: 1f), scale = buttonScale["D"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
+                    TapButton("C", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                    TapButton("D", Color(0xCC347BCB), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
                 }
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["SELECT"] ?: 1f), scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
-                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity * (buttonOpacity["START"] ?: 1f), scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
+                HoldButton("SELECT", Color(0x885B6574), small = true, opacity = globalOpacity, scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
+                HoldButton("START", Color(0x885B6574), small = true, opacity = globalOpacity, scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
             }
         } else {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
@@ -397,23 +391,6 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                             },
                             valueRange = 0.15f..1f
                         )
-                        Text("单独调节（在全局透明度基础上叠加）", fontSize = 12.sp)
-                        listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
-                            val value = buttonOpacity[key] ?: 1f
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (key == "JOYSTICK") "方向摇杆" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
-                                Slider(
-                                    value = value,
-                                    onValueChange = {
-                                        buttonOpacity[key] = it
-                                        controlPrefs.edit().putFloat(layoutPrefix + "_opacity_" + key, it).apply()
-                                    },
-                                    valueRange = 0.15f..1f,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
-                            }
-                        }
                         Text("按键大小（可分别调整）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
                             val value = buttonScale[key] ?: 1f
