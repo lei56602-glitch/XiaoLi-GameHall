@@ -24,6 +24,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +88,9 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,16 +105,17 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF10131B)) {
                     GameHallApp(
                         onGameModeChanged = { playing ->
-                            requestedOrientation = if (playing) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            window.decorView.systemUiVisibility = if (playing) {
-                                (android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                                    or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                    or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
-                            } else 0
+                            requestedOrientation = if (playing && resources.configuration.smallestScreenWidthDp < 600)
+                            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        WindowCompat.setDecorFitsSystemWindows(window, !playing)
+                        val bars = WindowInsetsControllerCompat(window, window.decorView)
+                        if (playing) {
+                            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            bars.hide(WindowInsetsCompat.Type.systemBars())
+                        } else {
+                            bars.show(WindowInsetsCompat.Type.systemBars())
+                        }
                         }
                     )
                 }
@@ -142,7 +150,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         skipped++
                         failures.add("$name：格式不支持")
                     } else {
-                        val safeName = name.filter { it.isLetterOrDigit() || it in "._ -()" }
+                        val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }.trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
                         val target = uniqueFile(directory, safeName)
                         createdFile = target
                         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -285,7 +293,28 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     var showControlSettings by remember { mutableStateOf(false) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
-    BackHandler(enabled = !showExitConfirm) { showExitConfirm = true }
+    var showPauseMenu by remember { mutableStateOf(false) }
+    var isPaused by remember { mutableStateOf(false) }
+    var pauseMessage by remember { mutableStateOf("游戏已暂停") }
+    var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
+    BackHandler {
+        when {
+            showExitConfirm -> {
+                showExitConfirm = false
+                if (isPaused) showPauseMenu = true
+            }
+            showPauseMenu -> {
+                showPauseMenu = false
+                isPaused = false
+                engine.setPaused(false)
+            }
+            else -> {
+                isPaused = true
+                engine.setPaused(true)
+                showPauseMenu = true
+            }
+        }
+    }
     var editMode by remember { mutableStateOf(false) }
     val cheatEntries = remember { mutableStateListOf<CheatEntry>() }
     var cheatDraftName by remember { mutableStateOf("") }
@@ -355,6 +384,10 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     }
 
     LaunchedEffect(game) {
+        isPaused = false
+        showPauseMenu = false
+        engine.setPaused(false)
+        engine.setTurboRate(turboRate)
         error = null
         loaded = false
         val ok = engine.loadRom(game, context.filesDir.absolutePath, File(context.filesDir, "saves").apply { mkdirs() }.absolutePath) { }
@@ -392,14 +425,18 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
     DisposableEffect(Unit) {
-        onDispose { engine.unload() }
+        onDispose { engine.setPaused(false); engine.setPad1(0); engine.setTurboMask(0); engine.unload() }
     }
 
     val joystickSize = (136f * (buttonScale["JOYSTICK"] ?: 1f) + 14f).dp
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val wideLayout = maxWidth > maxHeight
+        Box(Modifier.fillMaxSize()) {
         if (loaded) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth()
+                    .fillMaxHeight(if (wideLayout) 1f else 0.56f)
+                    .align(if (wideLayout) Alignment.Center else Alignment.TopCenter),
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
                         holder.addCallback(object : SurfaceHolder.Callback {
@@ -414,7 +451,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             )
             FloatingJoystick(
                 Modifier.align(Alignment.BottomStart)
-                    .padding(start = 26.dp, bottom = 72.dp)
+                    .padding(start = if (wideLayout) 26.dp else 18.dp, bottom = if (wideLayout) 72.dp else 18.dp)
                     .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp)
                     .size(joystickSize),
                 opacity = globalOpacity,
@@ -424,7 +461,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 22.dp),
+                Modifier.align(if (wideLayout) Alignment.CenterEnd else Alignment.BottomEnd).padding(end = 22.dp, bottom = if (wideLayout) 0.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -439,7 +476,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 }
             }
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (wideLayout) 8.dp else 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 HoldButton("SELECT", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
@@ -449,10 +486,16 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
         Row(
-            Modifier.align(Alignment.TopEnd).padding(14.dp),
+            Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                "暂停",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
+                    .clickable { isPaused = true; engine.setPaused(true); showPauseMenu = true }.padding(horizontal = 12.dp)
+            )
             Text(
                 if (editMode) "完成控制编辑" else "控制布局",
                 color = Color.White, fontSize = 13.sp,
@@ -480,9 +523,41 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     .clickable { showExitConfirm = true }.padding(horizontal = 12.dp)
             )
         }
+        if (showPauseMenu) {
+            AlertDialog(
+                onDismissRequest = { showPauseMenu = false; isPaused = false; engine.setPaused(false) },
+                title = { Text("游戏已暂停") },
+                text = { Text(pauseMessage) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showPauseMenu = false
+                        isPaused = false
+                        engine.setPaused(false)
+                    }) { Text("继续游戏") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            val saveFile = File(context.filesDir, "saves/" + game.nameWithoutExtension + ".slot0.state")
+                            saveFile.parentFile?.mkdirs()
+                            engine.saveState(0, saveFile)
+                            pauseMessage = if (saveFile.exists() && saveFile.length() > 0) "即时存档已保存" else "存档失败，请检查存储空间"
+                        }) { Text("存档") }
+                        TextButton(onClick = {
+                            val saveFile = File(context.filesDir, "saves/" + game.nameWithoutExtension + ".slot0.state")
+                            pauseMessage = if (saveFile.exists() && engine.loadState(0, saveFile)) "即时存档已读取" else "没有可读取的即时存档"
+                        }) { Text("读档") }
+                        TextButton(onClick = {
+                            showPauseMenu = false
+                            showExitConfirm = true
+                        }) { Text("退出") }
+                    }
+                }
+            )
+        }
         if (showExitConfirm) {
             AlertDialog(
-                onDismissRequest = { showExitConfirm = false },
+                onDismissRequest = { showExitConfirm = false; if (isPaused) showPauseMenu = true },
                 title = { Text("退出当前游戏？") },
                 text = { Text("退出后将返回游戏列表。") },
                 confirmButton = {
@@ -492,7 +567,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }) { Text("退出") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showExitConfirm = false }) { Text("继续游戏") }
+                    TextButton(onClick = { showExitConfirm = false; if (isPaused) showPauseMenu = true }) { Text("继续游戏") }
                 }
             )
         }
@@ -513,6 +588,17 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                                 controlPrefs.edit().putFloat("global_opacity", it).apply()
                             },
                             valueRange = 0.15f..1f
+                        )
+                        Text("连发速度：" + turboRate + " 次/秒", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = turboRate.toFloat(),
+                            onValueChange = {
+                                turboRate = it.toInt().coerceIn(5, 30)
+                                controlPrefs.edit().putInt("turbo_rate", turboRate).apply()
+                                engine.setTurboRate(turboRate)
+                            },
+                            valueRange = 5f..30f,
+                            steps = 24
                         )
                         Text("按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
@@ -758,6 +844,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 }
             )
         }
+        }
     }
 }
 
@@ -841,23 +928,25 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                     applySector(sectorIndex)
                 }
 
-                sendDirection(origin)
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val pointer = event.changes.firstOrNull { it.id == down.id }
-                    if (pointer == null || !pointer.pressed) break
-                    val delta = pointer.position - origin
-                    val distance = hypot(delta.x, delta.y)
-                    val limited = if (distance > radius) delta * (radius / distance) else delta
-                    val next = origin + limited
-                    knob = next
-                    sendDirection(pointer.position)
-                    pointer.consume()
+                try {
+                    sendDirection(origin)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pointer = event.changes.firstOrNull { it.id == down.id }
+                        if (pointer == null || !pointer.pressed) break
+                        val delta = pointer.position - origin
+                        val distance = hypot(delta.x, delta.y)
+                        val limited = if (distance > radius) delta * (radius / distance) else delta
+                        val next = origin + limited
+                        knob = next
+                        sendDirection(pointer.position)
+                        pointer.consume()
+                    }
+                } finally {
+                    releaseAll()
+                    center = null
+                    knob = null
                 }
-
-                releaseAll()
-                center = null
-                knob = null
             }
         }
     ) {
@@ -933,13 +1022,16 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
                     }
                     pendingRelease = release
                     releaseHandler.postDelayed(release, 90)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
-                        pointer.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                            pointer.consume()
+                        }
+                    } finally {
+                        isPressed = false
                     }
-                    isPressed = false
                 }
             },
         contentAlignment = Alignment.Center
@@ -1004,14 +1096,17 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onPress(true)
                     down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
-                        pointer.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                            pointer.consume()
+                        }
+                    } finally {
+                        isPressed = false
+                        onPress(false)
                     }
-                    isPressed = false
-                    onPress(false)
                 }
             },
         contentAlignment = Alignment.Center
