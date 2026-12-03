@@ -292,13 +292,12 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
     float rectH = static_cast<float>(dstH);
     if (mode != 1) {
         const bool cover = mode == 2;
-        if ((viewAspect > targetAspect) == cover) rectW = rectH * targetAspect;
-        else rectH = rectW / targetAspect;
         if (cover) {
-            const float scale = std::max(static_cast<float>(dstW) / rectW,
-                                         static_cast<float>(dstH) / rectH);
-            rectW *= scale;
-            rectH *= scale;
+            if (viewAspect > targetAspect) rectH = rectW / targetAspect;
+            else rectW = rectH * targetAspect;
+        } else {
+            if (viewAspect > targetAspect) rectW = rectH * targetAspect;
+            else rectH = rectW / targetAspect;
         }
     }
     rectW *= zoom;
