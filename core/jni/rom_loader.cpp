@@ -294,14 +294,25 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
         buf.format == WINDOW_FORMAT_RGBX_8888) {
         uint8_t* dst = static_cast<uint8_t*>(buf.bits);
         const uint32_t dstStride = buf.stride * 4;
-        const float sx = (float)w / (float)dstW;
-        const float sy = (float)h / (float)dstH;
-        for (uint32_t y = 0; y < dstH; ++y) {
+        // Preserve the classic 4:3 display geometry instead of stretching
+        // 256x240 pixels across a 16:9 screen. Use nearest-neighbor sampling.
+        const float targetAspect = 4.0f / 3.0f;
+        const float dstAspect = (float)dstW / (float)dstH;
+        uint32_t contentW = dstW;
+        uint32_t contentH = dstH;
+        if (dstAspect > targetAspect) contentW = (uint32_t)(dstH * targetAspect);
+        else contentH = (uint32_t)(dstW / targetAspect);
+        const uint32_t offsetX = (dstW - contentW) / 2;
+        const uint32_t offsetY = (dstH - contentH) / 2;
+        memset(dst, 0, (size_t)dstStride * dstH);
+        const float sx = (float)w / (float)contentW;
+        const float sy = (float)h / (float)contentH;
+        for (uint32_t y = 0; y < contentH; ++y) {
             uint32_t srcY = (uint32_t)(y * sy);
             if (srcY >= h) srcY = h - 1;
-            uint8_t* drow = dst + y * dstStride;
+            uint8_t* drow = dst + (y + offsetY) * dstStride + offsetX * 4;
             const uint32_t* srow = src + srcY * srcStride;
-            for (uint32_t x = 0; x < dstW; ++x) {
+            for (uint32_t x = 0; x < contentW; ++x) {
                 uint32_t srcX = (uint32_t)(x * sx);
                 if (srcX >= w) srcX = w - 1;
                 uint32_t px = srow[srcX];
@@ -314,14 +325,23 @@ static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t sr
     } else if (buf.format == WINDOW_FORMAT_RGB_565) {
         uint16_t* dst = static_cast<uint16_t*>(buf.bits);
         const uint32_t dstStride = buf.stride;
-        const float sx = (float)w / (float)dstW;
-        const float sy = (float)h / (float)dstH;
-        for (uint32_t y = 0; y < dstH; ++y) {
+        const float targetAspect = 4.0f / 3.0f;
+        const float dstAspect = (float)dstW / (float)dstH;
+        uint32_t contentW = dstW;
+        uint32_t contentH = dstH;
+        if (dstAspect > targetAspect) contentW = (uint32_t)(dstH * targetAspect);
+        else contentH = (uint32_t)(dstW / targetAspect);
+        const uint32_t offsetX = (dstW - contentW) / 2;
+        const uint32_t offsetY = (dstH - contentH) / 2;
+        memset(dst, 0, (size_t)dstStride * dstH * sizeof(uint16_t));
+        const float sx = (float)w / (float)contentW;
+        const float sy = (float)h / (float)contentH;
+        for (uint32_t y = 0; y < contentH; ++y) {
             uint32_t srcY = (uint32_t)(y * sy);
             if (srcY >= h) srcY = h - 1;
-            uint16_t* drow = dst + y * dstStride;
+            uint16_t* drow = dst + (y + offsetY) * dstStride + offsetX;
             const uint32_t* srow = src + srcY * srcStride;
-            for (uint32_t x = 0; x < dstW; ++x) {
+            for (uint32_t x = 0; x < contentW; ++x) {
                 uint32_t srcX = (uint32_t)(x * sx);
                 if (srcX >= w) srcX = w - 1;
                 uint32_t px = srow[srcX];
