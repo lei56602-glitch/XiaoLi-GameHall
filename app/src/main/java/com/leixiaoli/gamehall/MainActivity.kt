@@ -755,6 +755,8 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
 private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
     val view = LocalView.current
+    val releaseHandler = remember(label) { Handler(Looper.getMainLooper()) }
+    var pendingRelease by remember(label) { mutableStateOf<Runnable?>(null) }
     var isPressed by remember(label) { mutableStateOf(false) }
     Box(
         Modifier
@@ -777,9 +779,15 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    pendingRelease?.let { releaseHandler.removeCallbacks(it) }
                     onPress(true)
                     down.consume()
-                    Handler(Looper.getMainLooper()).postDelayed({ onPress(false); isPressed = false }, 100)
+                    val release = Runnable {
+                        onPress(false)
+                        pendingRelease = null
+                    }
+                    pendingRelease = release
+                    releaseHandler.postDelayed(release, 90)
                     while (true) {
                         val event = awaitPointerEvent()
                         val pointer = event.changes.firstOrNull { it.id == down.id }
@@ -787,7 +795,6 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
                         pointer.consume()
                     }
                     isPressed = false
-                    onPress(false)
                 }
             },
         contentAlignment = Alignment.Center
