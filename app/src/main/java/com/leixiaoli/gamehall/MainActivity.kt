@@ -386,7 +386,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 onDismissRequest = { showCheats = false },
                 title = { Text("当前游戏金手指") },
                 text = {
-                    Column {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         Text("每行填写一条 FCEUmm 作弊码（Game Genie 或 xxxx:xx 格式）", fontSize = 12.sp)
                         OutlinedTextField(
                             value = cheatText,
