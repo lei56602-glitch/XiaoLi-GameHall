@@ -780,40 +780,62 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                 knob = origin
 
                 val active = mutableSetOf<String>()
-                fun updateAxis(name: String, amount: Float) {
-                    val wasActive = name in active
-                    val threshold = if (wasActive) 0.16f else 0.23f
-                    val nowActive = if (name == "LEFT" || name == "UP") amount < -threshold else amount > threshold
-                    if (nowActive != wasActive) {
-                        if (nowActive) {
-                            active.add(name)
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        } else active.remove(name)
-                        onDirection(name, nowActive)
+                var sectorIndex = -1
+
+                // 0=右 1=右下 2=下 3=左下 4=左 5=左上 6=上 7=右上
+                val sectorSets = arrayOf(
+                    setOf("RIGHT"), setOf("RIGHT", "DOWN"), setOf("DOWN"), setOf("DOWN", "LEFT"),
+                    setOf("LEFT"), setOf("LEFT", "UP"), setOf("UP"), setOf("UP", "RIGHT")
+                )
+                val sectorAngles = floatArrayOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f)
+
+                fun angleDiff(a: Float, b: Float): Float =
+                    kotlin.math.abs((a - b + 540f) % 360f - 180f)
+
+                fun nearestSector(angle: Float): Int {
+                    var best = 0
+                    var bestDiff = 999f
+                    for (i in 0 until 8) {
+                        val d = angleDiff(angle, sectorAngles[i])
+                        if (d < bestDiff) { bestDiff = d; best = i }
                     }
+                    return best
                 }
+
+                fun releaseAll() {
+                    if (active.isNotEmpty()) {
+                        active.toList().forEach { onDirection(it, false) }
+                        active.clear()
+                    }
+                    sectorIndex = -1
+                }
+
+                fun applySector(index: Int) {
+                    val target = sectorSets[index]
+                    val changed = target != active
+                    active.toList().filter { it !in target }.forEach { onDirection(it, false) }
+                    target.filter { it !in active }.forEach { onDirection(it, true) }
+                    active.clear()
+                    active.addAll(target)
+                    // 整组方向变化只震一次，斜向不会再连震两下
+                    if (changed) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+
                 fun sendDirection(point: Offset) {
                     val dx = (point.x - origin.x) / radius
                     val dy = (point.y - origin.y) / radius
-                    val dead = 0.22f
-                    if (hypot(dx, dy) < dead) {
-                        active.toList().forEach { onDirection(it, false) }
-                        active.clear()
-                        return
-                    }
-                    // 只保留绝对值更大的那一轴
-                    val next = if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
-                        if (dx > 0) setOf("RIGHT") else setOf("LEFT")
-                    } else {
-                        if (dy > 0) setOf("DOWN") else setOf("UP")
-                    }
-                    active.toList().filter { it !in next }.forEach { onDirection(it, false) }
-                    next.filter { it !in active }.forEach {
-                        onDirection(it, true)
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-                    active.clear()
-                    active.addAll(next)
+                    // 圆形死区：斜向和直向的起手距离完全一致（都是 0.20R）
+                    if (hypot(dx, dy) < 0.20f) { releaseAll(); return }
+
+                    var deg = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                    if (deg < 0f) deg += 360f
+
+                    // 迟滞：还在当前扇区（外加 8 度余量）就不切换，45 度附近不会来回抖
+                    sectorIndex = if (sectorIndex >= 0 && angleDiff(deg, sectorAngles[sectorIndex]) <= 30.5f) {
+                        sectorIndex
+                    } else nearestSector(deg)
+
+                    applySector(sectorIndex)
                 }
 
                 sendDirection(origin)
@@ -830,7 +852,7 @@ private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Flo
                     pointer.consume()
                 }
 
-                active.toList().forEach { onDirection(it, false) }
+                releaseAll()
                 center = null
                 knob = null
             }
