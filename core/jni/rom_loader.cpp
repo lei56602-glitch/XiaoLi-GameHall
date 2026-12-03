@@ -77,6 +77,10 @@ static std::atomic<bool> s_isFdsGame{false};
 //   0=none, 1=scanline, 2=crt, 3=dot, 4=xbr, 5=hq2x, 6=hq4x, 7=xbr+dot,
 //   8=4xbr, 9=4xbr+dot, 10=hq4x+dot
 static std::atomic<int> s_videoFilter{0};
+static std::atomic<int> s_videoLayoutMode{0}; // 0=contain 4:3, 1=stretch, 2=cover
+static std::atomic<float> s_videoZoom{1.0f};
+static std::atomic<float> s_videoOffsetX{0.0f};
+static std::atomic<float> s_videoOffsetY{0.0f};
 
 // 2x upscale buffer for XBR/HQ2X (256x240 → 512x480)
 static uint32_t s_xbrBuffer[kNesW * 2 * kNesH * 2];
@@ -269,101 +273,90 @@ static inline uint32_t xrgbToRgba(uint32_t px) {
 
 static void blitToSurface(const uint32_t* src, unsigned w, unsigned h, size_t srcStride) {
     std::lock_guard<std::mutex> lk(s_windowMtx);
-    if (!s_window) return;
+    if (!s_window || !src || w == 0 || h == 0) return;
 
-    ANativeWindow_Buffer buf;
-    memset(&buf, 0, sizeof(buf));
-    int rc = ANativeWindow_lock(s_window, &buf, nullptr);
-    if (rc != 0) {
-        LOGE("ANativeWindow_lock failed: %d", rc);
-        return;
-    }
-
-    const uint32_t dstW = (uint32_t)buf.width;
-    const uint32_t dstH = (uint32_t)buf.height;
-    if (dstW == 0 || dstH == 0) {
+    ANativeWindow_Buffer buf{};
+    if (ANativeWindow_lock(s_window, &buf, nullptr) != 0) return;
+    const int dstW = buf.width;
+    const int dstH = buf.height;
+    if (dstW <= 0 || dstH <= 0) {
         ANativeWindow_unlockAndPost(s_window);
         return;
     }
 
-    // All filters use the same blit path: nearest-neighbor scaling from the
-    // source resolution (256x240, or 512x480 for XBR) to the display buffer.
-    // The buffer geometry is always 0x0 (window default), so the compositor
-    // does no additional scaling. Scanline/CRT/dot effects are GPU overlays.
-    if (buf.format == WINDOW_FORMAT_RGBA_8888 ||
-        buf.format == WINDOW_FORMAT_RGBX_8888) {
+    const int mode = s_videoLayoutMode.load(std::memory_order_relaxed);
+    const float zoom = std::clamp(s_videoZoom.load(std::memory_order_relaxed), 0.5f, 2.0f);
+    const float targetAspect = 4.0f / 3.0f;
+    const float viewAspect = static_cast<float>(dstW) / static_cast<float>(dstH);
+    float rectW = static_cast<float>(dstW);
+    float rectH = static_cast<float>(dstH);
+    if (mode != 1) {
+        const bool cover = mode == 2;
+        if ((viewAspect > targetAspect) == cover) rectW = rectH * targetAspect;
+        else rectH = rectW / targetAspect;
+        if (cover) {
+            const float scale = std::max(static_cast<float>(dstW) / rectW,
+                                         static_cast<float>(dstH) / rectH);
+            rectW *= scale;
+            rectH *= scale;
+        }
+    }
+    rectW *= zoom;
+    rectH *= zoom;
+    const float rectX = (static_cast<float>(dstW) - rectW) * 0.5f
+        + s_videoOffsetX.load(std::memory_order_relaxed) * dstW;
+    const float rectY = (static_cast<float>(dstH) - rectH) * 0.5f
+        + s_videoOffsetY.load(std::memory_order_relaxed) * dstH;
+
+    if (buf.format == WINDOW_FORMAT_RGBA_8888 || buf.format == WINDOW_FORMAT_RGBX_8888) {
         uint8_t* dst = static_cast<uint8_t*>(buf.bits);
-        const uint32_t dstStride = buf.stride * 4;
-        // Preserve the classic 4:3 display geometry instead of stretching
-        // 256x240 pixels across a 16:9 screen. Use nearest-neighbor sampling.
-        const float targetAspect = 4.0f / 3.0f;
-        const float dstAspect = (float)dstW / (float)dstH;
-        uint32_t contentW = dstW;
-        uint32_t contentH = dstH;
-        if (dstAspect > targetAspect) contentW = (uint32_t)(dstH * targetAspect);
-        else contentH = (uint32_t)(dstW / targetAspect);
-        const uint32_t offsetX = (dstW - contentW) / 2;
-        const uint32_t offsetY = (dstH - contentH) / 2;
-        for (uint32_t y = 0; y < dstH; ++y) {
-            uint8_t* row = dst + y * dstStride;
-            for (uint32_t x = 0; x < dstW; ++x) {
+        const int stride = buf.stride * 4;
+        for (int y = 0; y < dstH; ++y) {
+            uint8_t* row = dst + y * stride;
+            for (int x = 0; x < dstW; ++x) {
                 row[x * 4 + 0] = 0;
                 row[x * 4 + 1] = 0;
                 row[x * 4 + 2] = 0;
                 row[x * 4 + 3] = 0xFF;
             }
         }
-        const float sx = (float)w / (float)contentW;
-        const float sy = (float)h / (float)contentH;
-        for (uint32_t y = 0; y < contentH; ++y) {
-            uint32_t srcY = (uint32_t)(y * sy);
-            if (srcY >= h) srcY = h - 1;
-            uint8_t* drow = dst + (y + offsetY) * dstStride + offsetX * 4;
-            const uint32_t* srow = src + srcY * srcStride;
-            for (uint32_t x = 0; x < contentW; ++x) {
-                uint32_t srcX = (uint32_t)(x * sx);
-                if (srcX >= w) srcX = w - 1;
-                uint32_t px = srow[srcX];
-                drow[x * 4 + 0] = (px >> 16) & 0xFF;
-                drow[x * 4 + 1] = (px >> 8) & 0xFF;
-                drow[x * 4 + 2] = px & 0xFF;
-                drow[x * 4 + 3] = 0xFF;
+        for (int y = 0; y < dstH; ++y) {
+            const float sy = (static_cast<float>(y) + 0.5f - rectY) / rectH;
+            if (sy < 0.0f || sy >= 1.0f) continue;
+            uint8_t* row = dst + y * stride;
+            const uint32_t* srcRow = src + static_cast<size_t>(std::min(static_cast<unsigned>(sy * h), h - 1)) * srcStride;
+            for (int x = 0; x < dstW; ++x) {
+                const float sx = (static_cast<float>(x) + 0.5f - rectX) / rectW;
+                if (sx < 0.0f || sx >= 1.0f) continue;
+                const uint32_t px = srcRow[std::min(static_cast<unsigned>(sx * w), w - 1)];
+                row[x * 4 + 0] = (px >> 16) & 0xFF;
+                row[x * 4 + 1] = (px >> 8) & 0xFF;
+                row[x * 4 + 2] = px & 0xFF;
+                row[x * 4 + 3] = 0xFF;
             }
         }
     } else if (buf.format == WINDOW_FORMAT_RGB_565) {
         uint16_t* dst = static_cast<uint16_t*>(buf.bits);
-        const uint32_t dstStride = buf.stride;
-        const float targetAspect = 4.0f / 3.0f;
-        const float dstAspect = (float)dstW / (float)dstH;
-        uint32_t contentW = dstW;
-        uint32_t contentH = dstH;
-        if (dstAspect > targetAspect) contentW = (uint32_t)(dstH * targetAspect);
-        else contentH = (uint32_t)(dstW / targetAspect);
-        const uint32_t offsetX = (dstW - contentW) / 2;
-        const uint32_t offsetY = (dstH - contentH) / 2;
-        memset(dst, 0, (size_t)dstStride * dstH * sizeof(uint16_t));
-        const float sx = (float)w / (float)contentW;
-        const float sy = (float)h / (float)contentH;
-        for (uint32_t y = 0; y < contentH; ++y) {
-            uint32_t srcY = (uint32_t)(y * sy);
-            if (srcY >= h) srcY = h - 1;
-            uint16_t* drow = dst + (y + offsetY) * dstStride + offsetX;
-            const uint32_t* srow = src + srcY * srcStride;
-            for (uint32_t x = 0; x < contentW; ++x) {
-                uint32_t srcX = (uint32_t)(x * sx);
-                if (srcX >= w) srcX = w - 1;
-                uint32_t px = srow[srcX];
-                uint16_t r = ((px >> 16) & 0xF8) >> 3;
-                uint16_t g = ((px >> 8) & 0xFC) >> 2;
-                uint16_t b = (px & 0xF8) >> 3;
-                drow[x] = (r << 11) | (g << 5) | b;
+        const int stride = buf.stride;
+        std::memset(dst, 0, static_cast<size_t>(stride) * dstH * sizeof(uint16_t));
+        for (int y = 0; y < dstH; ++y) {
+            const float sy = (static_cast<float>(y) + 0.5f - rectY) / rectH;
+            if (sy < 0.0f || sy >= 1.0f) continue;
+            uint16_t* row = dst + y * stride;
+            const uint32_t* srcRow = src + static_cast<size_t>(std::min(static_cast<unsigned>(sy * h), h - 1)) * srcStride;
+            for (int x = 0; x < dstW; ++x) {
+                const float sx = (static_cast<float>(x) + 0.5f - rectX) / rectW;
+                if (sx < 0.0f || sx >= 1.0f) continue;
+                const uint32_t px = srcRow[std::min(static_cast<unsigned>(sx * w), w - 1)];
+                const uint16_t rr = ((px >> 16) & 0xF8) >> 3;
+                const uint16_t gg = ((px >> 8) & 0xFC) >> 2;
+                const uint16_t bb = (px & 0xF8) >> 3;
+                row[x] = (rr << 11) | (gg << 5) | bb;
             }
         }
     }
-
     ANativeWindow_unlockAndPost(s_window);
 }
-
 // ---------------------------------------------------------------------------
 // 2xBR — Hyllian's 2xBR v3.3a (CPU port based on RetroArch's 2xbr.c)
 //
@@ -1018,6 +1011,13 @@ void videoAspectRatio(int& num, int& den) {
 }
 
 // --- Video filter ----------------------------------------------------------
+
+void setVideoLayout(int mode, float zoom, float offsetX, float offsetY) {
+    s_videoLayoutMode.store(std::clamp(mode, 0, 2), std::memory_order_relaxed);
+    s_videoZoom.store(std::clamp(zoom, 0.5f, 2.0f), std::memory_order_relaxed);
+    s_videoOffsetX.store(std::clamp(offsetX, -0.5f, 0.5f), std::memory_order_relaxed);
+    s_videoOffsetY.store(std::clamp(offsetY, -0.5f, 0.5f), std::memory_order_relaxed);
+}
 
 void setVideoFilter(int filter) {
     s_videoFilter.store(filter, std::memory_order_relaxed);
