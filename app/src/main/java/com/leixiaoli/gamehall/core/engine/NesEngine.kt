@@ -30,7 +30,7 @@ class NesEngine private constructor() {
 
     private val running = AtomicBoolean(false)
     private val padBits = java.util.concurrent.atomic.AtomicInteger(0)
-    private val turboB = AtomicBoolean(false)
+    private val turboMask = java.util.concurrent.atomic.AtomicInteger(0)
     private var thread: Thread? = null
     private var audioTrack: AudioTrack? = null
     private val audioBuf = ShortArray(8192) // pulled per frame, ~93ms @44.1k stereo
@@ -93,8 +93,9 @@ class NesEngine private constructor() {
                 val t0 = System.nanoTime()
 
                 val rawPad = padBits.get()
-                val framePad = if (turboB.get() && (rawPad and 0x02) != 0 && frameCounter % 6 >= 3) {
-                    rawPad and 0xFD
+                val activeTurboMask = turboMask.get()
+                val framePad = if (activeTurboMask != 0 && frameCounter % 6 >= 3) {
+                    rawPad and activeTurboMask.inv()
                 } else rawPad
                 NesNative.setPad1(framePad)
                 NesNative.runFrame()
@@ -220,7 +221,7 @@ class NesEngine private constructor() {
 
     fun unload() {
         padBits.set(0)
-        turboB.set(false)
+        turboMask.set(0)
         NesNative.setPad1(0)
         stop()
         stopAudio()
@@ -234,7 +235,7 @@ class NesEngine private constructor() {
     fun shutdown() = unload()
 
     fun setPad1(bits: Int) { padBits.set(bits) }
-    fun setTurboB(enabled: Boolean) { turboB.set(enabled) }
+    fun setTurboMask(mask: Int) { turboMask.set(mask and 0x03) }
     fun setRegion(region: Int) = NesNative.setRegion(region)
     fun setSampleRate(rate: Int) = NesNative.setSampleRate(rate)
     fun saveState(slot: Int, dst: File) = NesNative.saveState(slot, dst.absolutePath)
