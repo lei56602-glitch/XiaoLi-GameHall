@@ -860,21 +860,26 @@ private fun ThumbDirectionArea(
     var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    fun directionsFor(delta: Offset): Set<String> {
-        val ax = kotlin.math.abs(delta.x)
-        val ay = kotlin.math.abs(delta.y)
-        val diagonal = minOf(ax, ay) / maxOf(ax, ay, 0.001f) > 0.414f
+    // 用主轴/次轴比例识别直线与斜线；斜向进入阈值高于退出阈值，形成迟滞。
+    fun classifyDirection(vector: Offset, previous: Set<String>): Set<String> {
+        val ax = kotlin.math.abs(vector.x)
+        val ay = kotlin.math.abs(vector.y)
+        val major = maxOf(ax, ay)
+        if (major < 0.001f) return previous
+        val ratio = minOf(ax, ay) / major
+        val wasDiagonal = previous.size == 2
+        val diagonal = if (wasDiagonal) ratio >= 0.36f else ratio >= 0.58f
         return buildSet {
-            if (ax >= ay || diagonal) {
-                if (delta.x < 0f) add("LEFT") else if (delta.x > 0f) add("RIGHT")
+            if (diagonal || ax > ay) {
+                if (vector.x < 0f) add("LEFT") else if (vector.x > 0f) add("RIGHT")
             }
-            if (ay > ax || diagonal) {
-                if (delta.y < 0f) add("UP") else if (delta.y > 0f) add("DOWN")
+            if (diagonal || ay > ax) {
+                if (vector.y < 0f) add("UP") else if (vector.y > 0f) add("DOWN")
             }
         }
     }
 
-    Canvas(modifier = modifier.pointerInput(size, density) {
+    Canvas(modifier = modifier.pointerInput(density) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val pointerId = down.id
@@ -883,7 +888,7 @@ private fun ThumbDirectionArea(
             var gestureMode = false
             var current = down.position
 
-            // 按下位置映射到整个左半屏：无需先滑动就能触发方向。
+            // 落点只提供初始方向；中心区域作为容错区，避免轻微偏按立即触发错误方向。
             fun directionsAt(position: Offset): Set<String> {
                 val center = Offset(size.width * 0.5f, size.height * 0.5f)
                 val delta = Offset(
@@ -891,7 +896,7 @@ private fun ThumbDirectionArea(
                     (position.y - center.y) / (size.height * 0.5f).coerceAtLeast(1f)
                 )
                 if (kotlin.math.hypot(delta.x, delta.y) < 0.18f) return emptySet()
-                return directionsFor(Offset(delta.x, delta.y))
+                return classifyDirection(delta, sent)
             }
 
             fun publish(next: Set<String>) {
@@ -917,21 +922,21 @@ private fun ThumbDirectionArea(
                     val drag = current - anchor
                     val dragDistance = kotlin.math.hypot(drag.x, drag.y)
 
-                    // 手指开始明显滑动后切换为轨迹识别；轻微抖动仍保持按下位置方向。
+                    // 明确滑动后，以轨迹作为主要意图；微小位移仍按落点识别，避免误操作。
                     if (!gestureMode && dragDistance >= 22f * density) {
                         gestureMode = true
                     }
 
                     if (gestureMode) {
-                        var delta = drag
+                        var intent = drag
                         val maxRadius = 112.dp.toPx()
-                        val distance = kotlin.math.hypot(delta.x, delta.y)
+                        val distance = kotlin.math.hypot(intent.x, intent.y)
                         if (distance > maxRadius) {
-                            val shift = delta * ((distance - maxRadius * 0.55f) / distance)
+                            val shift = intent * ((distance - maxRadius * 0.55f) / distance)
                             anchor += shift
-                            delta = current - anchor
+                            intent = current - anchor
                         }
-                        publish(directionsFor(delta))
+                        publish(classifyDirection(intent, sent))
                     } else {
                         publish(directionsAt(current))
                     }
@@ -953,7 +958,6 @@ private fun ThumbDirectionArea(
                 style = Stroke(width = 1.6.dp.toPx()))
             drawCircle(Color.White.copy(alpha = alpha * 0.58f), radius * 0.72f, point,
                 style = Stroke(width = 1.dp.toPx()))
-            // 指纹状弧线只显示触点位置，不是方向按钮。
             for (i in 0..4) {
                 val inset = i * 3.4.dp.toPx()
                 val r = radius * 0.72f - inset
