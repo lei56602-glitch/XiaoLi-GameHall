@@ -856,11 +856,12 @@ private fun ThumbDirectionArea(
     opacity: Float = 1f,
     onDirection: (String, Boolean) -> Unit
 ) {
+    val density = LocalDensity.current.density
     var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
     fun directionsFor(delta: Offset): Set<String> {
-        val threshold = 18.dp.toPx()
+        val threshold = 18f * density
         if (kotlin.math.hypot(delta.x, delta.y) < threshold) return emptySet()
         val ax = kotlin.math.abs(delta.x)
         val ay = kotlin.math.abs(delta.y)
