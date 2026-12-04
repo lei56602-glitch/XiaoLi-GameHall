@@ -853,145 +853,97 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(modifier: Modifier, opacity: Float = 1f, scale: Float = 1f, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onDirection: (String, Boolean) -> Unit) {
+private fun FloatingJoystick(
+    modifier: Modifier,
+    opacity: Float = 1f,
+    scale: Float = 1f,
+    editMode: Boolean = false,
+    onMove: (Offset) -> Unit = {},
+    onDirection: (String, Boolean) -> Unit
+) {
     val density = LocalDensity.current.density
-    val view = LocalView.current
-    var center by remember { mutableStateOf<Offset?>(null) }
-    var knob by remember { mutableStateOf<Offset?>(null) }
+    val cell = 44.dp * scale
 
-    Canvas(
-        modifier = modifier.pointerInput(editMode) {
-            if (editMode) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onMove(Offset(dragAmount.x / density, dragAmount.y / density))
+    // 传统 FC 十字方向键：四个独立触控区，各自只输出一个方向。
+    // 每个方向独立处理指针，因此支持同时按下两个方向形成斜向输入。
+    Box(
+        modifier = modifier
+            .size(cell * 3)
+            .pointerInput(editMode) {
+                if (editMode) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        onMove(Offset(dragAmount.x / density, dragAmount.y / density))
+                    }
                 }
-            } else awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val origin = Offset(size.width / 2f, size.height / 2f)
-                val radius = 68.dp.toPx() * scale
-                center = origin
-                knob = origin
-
-                val active = mutableSetOf<String>()
-                var sectorIndex = -1
-
-                // 0=右 1=右下 2=下 3=左下 4=左 5=左上 6=上 7=右上
-                val sectorSets = arrayOf(
-                    setOf("RIGHT"), setOf("RIGHT", "DOWN"), setOf("DOWN"), setOf("DOWN", "LEFT"),
-                    setOf("LEFT"), setOf("LEFT", "UP"), setOf("UP"), setOf("UP", "RIGHT")
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            DirectionPadKey("UP", "▲", cell, opacity, editMode, onDirection)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DirectionPadKey("LEFT", "◀", cell, opacity, editMode, onDirection)
+                Box(
+                    Modifier.size(cell)
+                        .background(Color(0x663C4A60).copy(alpha = opacity), RoundedCornerShape(7.dp))
+                        .border(1.dp, Color(0x889CB2D0).copy(alpha = opacity), RoundedCornerShape(7.dp))
                 )
-                val sectorAngles = floatArrayOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f)
+                DirectionPadKey("RIGHT", "▶", cell, opacity, editMode, onDirection)
+            }
+            DirectionPadKey("DOWN", "▼", cell, opacity, editMode, onDirection)
+        }
+    }
+}
 
-                fun angleDiff(a: Float, b: Float): Float =
-                    kotlin.math.abs((a - b + 540f) % 360f - 180f)
-
-                fun nearestSector(angle: Float): Int {
-                    var best = 0
-                    var bestDiff = 999f
-                    for (i in 0 until 8) {
-                        val d = angleDiff(angle, sectorAngles[i])
-                        if (d < bestDiff) { bestDiff = d; best = i }
+@Composable
+private fun DirectionPadKey(
+    direction: String,
+    symbol: String,
+    cell: androidx.compose.ui.unit.Dp,
+    opacity: Float,
+    editMode: Boolean,
+    onDirection: (String, Boolean) -> Unit
+) {
+    var isPressed by remember(direction) { mutableStateOf(false) }
+    Box(
+        Modifier.size(cell)
+            .pointerInput(direction, editMode) {
+                if (!editMode) awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    onDirection(direction, true)
+                    down.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                            if (pointer == null || !pointer.pressed) break
+                            pointer.consume()
+                        }
+                    } finally {
+                        isPressed = false
+                        onDirection(direction, false)
                     }
-                    return best
-                }
-
-                fun releaseAll() {
-                    if (active.isNotEmpty()) {
-                        active.toList().forEach { onDirection(it, false) }
-                        active.clear()
-                    }
-                    sectorIndex = -1
-                }
-
-                fun applySector(index: Int) {
-                    val target = sectorSets[index]
-                    val changed = target != active
-                    active.toList().filter { it !in target }.forEach { onDirection(it, false) }
-                    target.filter { it !in active }.forEach { onDirection(it, true) }
-                    active.clear()
-                    active.addAll(target)
-                    // 整组方向变化只震一次，斜向不会再连震两下
-                    if (changed) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                }
-
-                fun sendDirection(point: Offset) {
-                    val dx = (point.x - origin.x) / radius
-                    val dy = (point.y - origin.y) / radius
-                    // 圆形死区：斜向和直向的起手距离完全一致（都是 0.20R）
-                    if (hypot(dx, dy) < 0.20f) { releaseAll(); return }
-
-                    var deg = Math.toDegrees(Math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                    if (deg < 0f) deg += 360f
-
-                    // 迟滞：还在当前扇区（外加 8 度余量）就不切换，45 度附近不会来回抖
-                    sectorIndex = if (sectorIndex >= 0 && angleDiff(deg, sectorAngles[sectorIndex]) <= 30.5f) {
-                        sectorIndex
-                    } else nearestSector(deg)
-
-                    applySector(sectorIndex)
-                }
-
-                try {
-                    sendDirection(origin)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                        if (pointer == null || !pointer.pressed) break
-                        val delta = pointer.position - origin
-                        val distance = hypot(delta.x, delta.y)
-                        val limited = if (distance > radius) delta * (radius / distance) else delta
-                        val next = origin + limited
-                        knob = next
-                        sendDirection(pointer.position)
-                        pointer.consume()
-                    }
-                } finally {
-                    releaseAll()
-                    center = null
-                    knob = null
                 }
             }
-        }
+            .background(
+                if (isPressed) Color(0xFF347BCB).copy(alpha = opacity)
+                else Color(0xAA53647C).copy(alpha = opacity),
+                RoundedCornerShape(8.dp)
+            )
+            .border(
+                if (isPressed) 2.dp else 1.5.dp,
+                Color(0xFFDDE7F5).copy(alpha = opacity),
+                RoundedCornerShape(8.dp)
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        val base = center ?: Offset(size.width / 2f, size.height / 2f)
-        val thumb = knob ?: base
-        val radius = 68.dp.toPx() * scale
-        drawCircle(Color(0x663C4A60).copy(alpha = 0x66 / 255f * opacity), radius, base)
-        drawCircle(Color(0xAA9CB2D0).copy(alpha = 0xAA / 255f * opacity), radius, base, style = Stroke(2.dp.toPx()))
-        drawCircle(Color(0x337EA4D8).copy(alpha = 0x33 / 255f * opacity), radius * 0.68f, base, style = Stroke(1.dp.toPx()))
-
-        // 四个方向箭头常显在摇杆底盘上，拇指推动圆形摇杆帽。
-        val arrowColor = Color(0xFFDDE7F5).copy(alpha = opacity)
-        val arrowLength = radius * 0.58f
-        val shaft = radius * 0.34f
-        val head = radius * 0.12f
-        fun arrow(dx: Float, dy: Float) {
-            val ux = dx
-            val uy = dy
-            val px = -uy
-            val py = ux
-            val sx = base.x + ux * shaft
-            val sy = base.y + uy * shaft
-            val ex = base.x + ux * arrowLength
-            val ey = base.y + uy * arrowLength
-            drawLine(arrowColor, Offset(sx, sy), Offset(ex, ey), 3.dp.toPx(), StrokeCap.Round)
-            drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head + px * head, ey - uy * head + py * head), 3.dp.toPx(), StrokeCap.Round)
-            drawLine(arrowColor, Offset(ex, ey), Offset(ex - ux * head - px * head, ey - uy * head - py * head), 3.dp.toPx(), StrokeCap.Round)
-        }
-        // 八方向指示，斜向输入与横纵方向采用相同的方向门限。
-        val diagonal = 0.7071067f
-        arrow(0f, -1f)
-        arrow(diagonal, -diagonal)
-        arrow(1f, 0f)
-        arrow(diagonal, diagonal)
-        arrow(0f, 1f)
-        arrow(-diagonal, diagonal)
-        arrow(-1f, 0f)
-        arrow(-diagonal, -diagonal)
-
-        drawCircle(Color(0xCC347BCB).copy(alpha = 0xCC / 255f * opacity), radius * 0.34f, thumb)
-        drawCircle(Color(0xDDEAF4FF).copy(alpha = 0xDD / 255f * opacity), radius * 0.34f, thumb, style = Stroke(2.dp.toPx()))
+        Text(
+            symbol,
+            color = Color.White.copy(alpha = opacity),
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
