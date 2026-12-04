@@ -338,7 +338,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     }
     val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
-            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+            listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
                 put(key, controlPrefs.getFloat(layoutPrefix + "_scale_" + key, 1f).coerceIn(0.65f, 1.6f))
             }
         }
@@ -432,7 +432,6 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         onDispose { engine.setPaused(false); engine.setPad1(0); engine.setTurboMask(0); engine.unload() }
     }
 
-    val joystickSize = (136f * (buttonScale["JOYSTICK"] ?: 1f) + 14f).dp
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val wideLayout = maxWidth > maxHeight
         Box(Modifier.fillMaxSize()) {
@@ -453,19 +452,17 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }
                 }
             )
-            FloatingJoystick(
-                Modifier.align(Alignment.BottomStart)
-                    .padding(start = if (wideLayout) 26.dp else 18.dp, bottom = if (wideLayout) 72.dp else 18.dp)
-                    .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp)
-                    .size(joystickSize),
-                opacity = globalOpacity,
-                scale = buttonScale["JOYSTICK"] ?: 1f,
-                editMode = editMode,
-                onMove = { moveControl("JOYSTICK", it) },
-                onDirection = { name, down -> update(name, down, 0) }
-            )
+            if (!editMode) {
+                ThumbDirectionArea(
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                    opacity = globalOpacity,
+                    onDirection = { name, down -> update(name, down, 0) }
+                )
+            }
             Column(
-                Modifier.align(if (wideLayout) Alignment.CenterEnd else Alignment.BottomEnd).padding(end = 22.dp, bottom = if (wideLayout) 0.dp else 18.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -604,11 +601,12 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                             valueRange = 5f..30f,
                             steps = 24
                         )
-                        Text("按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
+                        Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
+                        listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (key == "JOYSTICK") "方向摇杆" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Text(key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
                                 Slider(
                                     value = value,
                                     onValueChange = {
@@ -853,140 +851,132 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(
+private fun ThumbDirectionArea(
     modifier: Modifier,
     opacity: Float = 1f,
-    scale: Float = 1f,
-    editMode: Boolean = false,
-    onMove: (Offset) -> Unit = {},
     onDirection: (String, Boolean) -> Unit
 ) {
     val density = LocalDensity.current.density
-    val cell = 44.dp * scale
+    var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    fun directionAt(x: Float, y: Float, width: Float, height: Float): Set<String> {
-        if (width <= 0f || height <= 0f) return emptySet()
-        val dx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
-        val dy = ((y - height / 2f) / (height / 2f)).coerceIn(-1f, 1f)
-        // X/Y 两轴独立过死区判断；两轴同时有效时直接形成斜向输入。
-        // 中心区域的微小抖动不会触发方向，滑动时每帧实时更新方向集合。
-        val deadzone = 0.18f
+    // 用主轴/次轴比例识别直线与斜线；斜向进入阈值高于退出阈值，形成迟滞。
+    fun classifyDirection(vector: Offset, previous: Set<String>): Set<String> {
+        val ax = kotlin.math.abs(vector.x)
+        val ay = kotlin.math.abs(vector.y)
+        val major = maxOf(ax, ay)
+        if (major < 0.001f) return previous
+        val ratio = minOf(ax, ay) / major
+        val wasDiagonal = previous.size == 2
+        val diagonal = if (wasDiagonal) ratio >= 0.36f else ratio >= 0.58f
         return buildSet {
-            if (dx < -deadzone) add("LEFT")
-            else if (dx > deadzone) add("RIGHT")
-            if (dy < -deadzone) add("UP")
-            else if (dy > deadzone) add("DOWN")
+            if (diagonal || ax > ay) {
+                if (vector.x < 0f) add("LEFT") else if (vector.x > 0f) add("RIGHT")
+            }
+            if (diagonal || ay > ax) {
+                if (vector.y < 0f) add("UP") else if (vector.y > 0f) add("DOWN")
+            }
         }
     }
 
-    Box(
-        modifier = modifier
-            .size(cell * 3)
-            .pointerInput(editMode) {
-                if (editMode) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        onMove(Offset(dragAmount.x / density, dragAmount.y / density))
-                    }
-                } else awaitEachGesture {
-                    // 首指绑定：本轮手势只由最先按下的 PointerId 控制。
-                    // 其他手指不抢占方向键；绑定手指抬起后统一释放。
-                    val first = awaitFirstDown(requireUnconsumed = false)
-                    val trackId = first.id
-                    var sentDirections = emptySet<String>()
+    Canvas(modifier = modifier.pointerInput(density) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val pointerId = down.id
+            var anchor = down.position
+            var sent = emptySet<String>()
+            var gestureMode = false
+            var current = down.position
 
-                    fun publishDirections(next: Set<String>) {
-                        (sentDirections - next).forEach { onDirection(it, false) }
-                        (next - sentDirections).forEach { onDirection(it, true) }
-                        sentDirections = next
-                        activeDirections = next
-                    }
-
-                    try {
-                        publishDirections(
-                            directionAt(first.position.x, first.position.y,
-                                size.width.toFloat(), size.height.toFloat())
-                        )
-                        first.consume()
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val tracked = event.changes.firstOrNull { it.id == trackId }
-                                ?: break
-                            if (!tracked.pressed) {
-                                publishDirections(emptySet())
-                                tracked.consume()
-                                break
-                            }
-
-                            publishDirections(
-                                directionAt(tracked.position.x, tracked.position.y,
-                                    size.width.toFloat(), size.height.toFloat())
-                            )
-                            tracked.consume()
-                        }
-                    } finally {
-                        publishDirections(emptySet())
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("UP", "LEFT"), "↖", cell, opacity, activeDirections, diagonal = true)
-                DirectionPadKey(setOf("UP"), "▲", cell, opacity, activeDirections)
-                DirectionPadKey(setOf("UP", "RIGHT"), "↗", cell, opacity, activeDirections, diagonal = true)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("LEFT"), "◀", cell, opacity, activeDirections)
-                Box(
-                    Modifier.size(cell)
-                        .background(Color(0x663C4A60).copy(alpha = opacity), RoundedCornerShape(7.dp))
-                        .border(1.dp, Color(0x889CB2D0).copy(alpha = opacity), RoundedCornerShape(7.dp))
+            // 落点只提供初始方向；中心区域作为容错区，避免轻微偏按立即触发错误方向。
+            fun directionsAt(position: Offset): Set<String> {
+                val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                val delta = Offset(
+                    (position.x - center.x) / (size.width * 0.5f).coerceAtLeast(1f),
+                    (position.y - center.y) / (size.height * 0.5f).coerceAtLeast(1f)
                 )
-                DirectionPadKey(setOf("RIGHT"), "▶", cell, opacity, activeDirections)
+                if (kotlin.math.hypot(delta.x, delta.y) < 0.18f) return emptySet()
+                return classifyDirection(delta, sent)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("DOWN", "LEFT"), "↙", cell, opacity, activeDirections, diagonal = true)
-                DirectionPadKey(setOf("DOWN"), "▼", cell, opacity, activeDirections)
-                DirectionPadKey(setOf("DOWN", "RIGHT"), "↘", cell, opacity, activeDirections, diagonal = true)
+
+            fun publish(next: Set<String>) {
+                (sent - next).forEach { onDirection(it, false) }
+                (next - sent).forEach { onDirection(it, true) }
+                sent = next
+                activeDirections = next
+            }
+
+            try {
+                fingerPosition = down.position
+                publish(directionsAt(down.position))
+                down.consume()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) {
+                        change.consume()
+                        break
+                    }
+                    current = change.position
+                    fingerPosition = current
+                    val drag = current - anchor
+                    val dragDistance = kotlin.math.hypot(drag.x, drag.y)
+
+                    // 明确滑动后，以轨迹作为主要意图；微小位移仍按落点识别，避免误操作。
+                    if (!gestureMode && dragDistance >= 22f * density) {
+                        gestureMode = true
+                    }
+
+                    if (gestureMode) {
+                        var intent = drag
+                        val maxRadius = 112.dp.toPx()
+                        val distance = kotlin.math.hypot(intent.x, intent.y)
+                        if (distance > maxRadius) {
+                            val shift = intent * ((distance - maxRadius * 0.55f) / distance)
+                            anchor += shift
+                            intent = current - anchor
+                        }
+                        publish(classifyDirection(intent, sent))
+                    } else {
+                        publish(directionsAt(current))
+                    }
+                    change.consume()
+                }
+            } finally {
+                publish(emptySet())
+                fingerPosition = null
             }
         }
-    }
-}
-
-@Composable
-private fun DirectionPadKey(
-    directions: Set<String>,
-    symbol: String,
-    cell: androidx.compose.ui.unit.Dp,
-    opacity: Float,
-    activeDirections: Set<String>,
-    diagonal: Boolean = false
-) {
-    val isPressed = directions.all { it in activeDirections }
-    Box(
-        Modifier.size(cell)
-            .background(
-                if (isPressed) Color(0xFF347BCB).copy(alpha = opacity)
-                else (if (diagonal) Color(0x9953647C) else Color(0xAA53647C)).copy(alpha = opacity),
-                RoundedCornerShape(8.dp)
-            )
-            .border(
-                if (isPressed) 2.dp else 1.5.dp,
-                Color(0xFFDDE7F5).copy(alpha = opacity),
-                RoundedCornerShape(8.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            symbol,
-            color = Color.White.copy(alpha = opacity),
-            fontSize = if (diagonal) 20.sp else 24.sp,
-            fontWeight = FontWeight.Bold
-        )
+    }) {
+        val point = fingerPosition
+        if (point != null) {
+            val alpha = opacity.coerceIn(0.15f, 1f)
+            val radius = 27.dp.toPx()
+            val glow = Color(0xFF72C4FF).copy(alpha = alpha * 0.16f)
+            drawCircle(glow, radius * 1.55f, point)
+            drawCircle(Color(0xFF8FD2FF).copy(alpha = alpha * 0.72f), radius, point,
+                style = Stroke(width = 1.6.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = alpha * 0.58f), radius * 0.72f, point,
+                style = Stroke(width = 1.dp.toPx()))
+            for (i in 0..4) {
+                val inset = i * 3.4.dp.toPx()
+                val r = radius * 0.72f - inset
+                if (r > 3.dp.toPx()) {
+                    drawArc(
+                        color = Color(0xFFBCE8FF).copy(alpha = alpha * 0.72f),
+                        startAngle = 205f + i * 5f,
+                        sweepAngle = 125f - i * 8f,
+                        useCenter = false,
+                        topLeft = Offset(point.x - r, point.y - r),
+                        size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                        style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+            if (activeDirections.isNotEmpty()) {
+                drawCircle(Color(0xFF1689E8).copy(alpha = alpha * 0.18f), radius * 0.32f, point)
+            }
+        }
     }
 }
 
@@ -1106,7 +1096,21 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                             val ownBounds = if (supportsSlide) buttonTouchBounds[label] else null
                             if (ownBounds != null) {
                                 val rootPoint = Offset(ownBounds.left + pointer.position.x, ownBounds.top + pointer.position.y)
-                                val target = listOf("A", "B").firstOrNull { key -> buttonTouchBounds[key]?.contains(rootPoint) == true }
+                                // A/B 的扩大触控区域可能重叠；重叠时选择距离触控区域中心最近的按键，
+                                // 避免 list 顺序固定导致从 A 滑向 B 时仍被判定为 A。
+                                val target = listOf("A", "B")
+                                    .mapNotNull { key ->
+                                        val bounds = buttonTouchBounds[key]
+                                        if (bounds != null && bounds.contains(rootPoint)) {
+                                            val centerX = (bounds.left + bounds.right) / 2f
+                                            val centerY = (bounds.top + bounds.bottom) / 2f
+                                            val dx = rootPoint.x - centerX
+                                            val dy = rootPoint.y - centerY
+                                            key to (dx * dx + dy * dy)
+                                        } else null
+                                    }
+                                    .minByOrNull { it.second }
+                                    ?.first
                                 if (target != activeButton) {
                                     activeButton?.let { onButtonSlide(it, false) }
                                     target?.let { onButtonSlide(it, true) }
