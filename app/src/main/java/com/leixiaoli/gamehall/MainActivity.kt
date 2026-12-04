@@ -68,6 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -347,6 +350,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             }
         }
     }
+    val buttonTouchBounds = remember { mutableStateMapOf<String, Rect>() }
     val controlOffsets = remember(game.absolutePath) {
         mutableStateMapOf<String, Offset>().apply {
             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
@@ -467,8 +471,8 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
             ) {
                 // A：连发射击，B：连发跳跃；C：单发射击，D：单次跳跃
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HoldButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }) { down -> update("B", down, B) }
+                    HoldButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["A"] = it }) { down -> update("A", down, B) }
+                    HoldButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["B"] = it }) { down -> update("B", down, B) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TapButton("C", Color(0xFF2F63B8), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
@@ -1076,7 +1080,7 @@ private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: F
 }
 
 @Composable
-private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
+private fun HoldButton(label: String, color: Color, small: Boolean = false, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, buttonTouchBounds: Map<String, Rect> = emptyMap(), onButtonSlide: (String, Boolean) -> Unit = { _, _ -> }, onBoundsChanged: (Rect) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
     val view = LocalView.current
     var isPressed by remember(label) { mutableStateOf(false) }
@@ -1084,6 +1088,7 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
     val visualHeight = (if (small) 26.dp else 58.dp) * scale
     Box(
         Modifier.size(visualWidth * touchScale, visualHeight * touchScale).then(modifier)
+            .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
             .pointerInput(label, editMode, touchScale) {
                 if (editMode) {
                     detectDragGestures { change, dragAmount ->
@@ -1094,18 +1099,29 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    onPress(true)
+                    var activeButton: String? = label
+                    onButtonSlide(label, true)
                     down.consume()
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val pointer = event.changes.firstOrNull { it.id == down.id }
                             if (pointer == null || !pointer.pressed) break
+                            val ownBounds = buttonTouchBounds[label]
+                            if (ownBounds != null) {
+                                val rootPoint = Offset(ownBounds.left + pointer.position.x, ownBounds.top + pointer.position.y)
+                                val target = listOf("A", "B").firstOrNull { key -> buttonTouchBounds[key]?.contains(rootPoint) == true }
+                                if (target != activeButton) {
+                                    activeButton?.let { onButtonSlide(it, false) }
+                                    target?.let { onButtonSlide(it, true) }
+                                    activeButton = target
+                                }
+                            }
                             pointer.consume()
                         }
                     } finally {
                         isPressed = false
-                        onPress(false)
+                        activeButton?.let { onButtonSlide(it, false) }
                     }
                 }
             },
