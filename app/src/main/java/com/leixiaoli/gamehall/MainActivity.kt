@@ -863,9 +863,15 @@ private fun FloatingJoystick(
 ) {
     val density = LocalDensity.current.density
     val cell = 44.dp * scale
+    var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    // 传统 FC 十字方向键：四个独立触控区，各自只输出一个方向。
-    // 每个方向独立处理指针，因此支持同时按下两个方向形成斜向输入。
+    fun setDirections(directions: Set<String>, down: Boolean) {
+        activeDirections = if (down) activeDirections + directions else activeDirections - directions
+        directions.forEach { onDirection(it, down) }
+    }
+
+    // 3×3触控区：四边是单方向，四角是斜向组合。
+    // 单指按右下角会同时点亮RIGHT和DOWN，并同时向模拟器发送两个方向。
     Box(
         modifier = modifier
             .size(cell * 3)
@@ -880,38 +886,47 @@ private fun FloatingJoystick(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            DirectionPadKey("UP", "▲", cell, opacity, editMode, onDirection)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey("LEFT", "◀", cell, opacity, editMode, onDirection)
+                DirectionPadKey(setOf("UP", "LEFT"), "↖", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+                DirectionPadKey(setOf("UP"), "▲", cell, opacity, editMode, activeDirections, ::setDirections)
+                DirectionPadKey(setOf("UP", "RIGHT"), "↗", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DirectionPadKey(setOf("LEFT"), "◀", cell, opacity, editMode, activeDirections, ::setDirections)
                 Box(
                     Modifier.size(cell)
                         .background(Color(0x663C4A60).copy(alpha = opacity), RoundedCornerShape(7.dp))
                         .border(1.dp, Color(0x889CB2D0).copy(alpha = opacity), RoundedCornerShape(7.dp))
                 )
-                DirectionPadKey("RIGHT", "▶", cell, opacity, editMode, onDirection)
+                DirectionPadKey(setOf("RIGHT"), "▶", cell, opacity, editMode, activeDirections, ::setDirections)
             }
-            DirectionPadKey("DOWN", "▼", cell, opacity, editMode, onDirection)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DirectionPadKey(setOf("DOWN", "LEFT"), "↙", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+                DirectionPadKey(setOf("DOWN"), "▼", cell, opacity, editMode, activeDirections, ::setDirections)
+                DirectionPadKey(setOf("DOWN", "RIGHT"), "↘", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+            }
         }
     }
 }
 
 @Composable
 private fun DirectionPadKey(
-    direction: String,
+    directions: Set<String>,
     symbol: String,
     cell: androidx.compose.ui.unit.Dp,
     opacity: Float,
     editMode: Boolean,
-    onDirection: (String, Boolean) -> Unit
+    activeDirections: Set<String>,
+    onDirectionsChange: (Set<String>, Boolean) -> Unit,
+    diagonal: Boolean = false
 ) {
-    var isPressed by remember(direction) { mutableStateOf(false) }
+    val isPressed = directions.any { it in activeDirections }
     Box(
         Modifier.size(cell)
-            .pointerInput(direction, editMode) {
+            .pointerInput(directions, editMode) {
                 if (!editMode) awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    isPressed = true
-                    onDirection(direction, true)
+                    onDirectionsChange(directions, true)
                     down.consume()
                     try {
                         while (true) {
@@ -921,14 +936,13 @@ private fun DirectionPadKey(
                             pointer.consume()
                         }
                     } finally {
-                        isPressed = false
-                        onDirection(direction, false)
+                        onDirectionsChange(directions, false)
                     }
                 }
             }
             .background(
                 if (isPressed) Color(0xFF347BCB).copy(alpha = opacity)
-                else Color(0xAA53647C).copy(alpha = opacity),
+                else (if (diagonal) Color(0x9953647C) else Color(0xAA53647C)).copy(alpha = opacity),
                 RoundedCornerShape(8.dp)
             )
             .border(
@@ -941,7 +955,7 @@ private fun DirectionPadKey(
         Text(
             symbol,
             color = Color.White.copy(alpha = opacity),
-            fontSize = 24.sp,
+            fontSize = if (diagonal) 20.sp else 24.sp,
             fontWeight = FontWeight.Bold
         )
     }
