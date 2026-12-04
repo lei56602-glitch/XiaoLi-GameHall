@@ -890,44 +890,44 @@ private fun FloatingJoystick(
                         onMove(Offset(dragAmount.x / density, dragAmount.y / density))
                     }
                 } else awaitEachGesture {
-                    val pointerDirections = mutableMapOf<Long, Set<String>>()
+                    // 首指绑定：本轮手势只由最先按下的 PointerId 控制。
+                    // 其他手指不抢占方向键；绑定手指抬起后统一释放。
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    val trackId = first.id
                     var sentDirections = emptySet<String>()
 
-                    fun publishDirections() {
-                        val next = pointerDirections.values.flatten().toSet()
+                    fun publishDirections(next: Set<String>) {
                         (sentDirections - next).forEach { onDirection(it, false) }
                         (next - sentDirections).forEach { onDirection(it, true) }
                         sentDirections = next
                         activeDirections = next
                     }
 
-                    val first = awaitFirstDown(requireUnconsumed = false)
-                    pointerDirections[first.id.value] = directionAt(
-                        first.position.x, first.position.y, size.width.toFloat(), size.height.toFloat()
-                    )
-                    publishDirections()
-                    first.consume()
-
                     try {
+                        publishDirections(
+                            directionAt(first.position.x, first.position.y,
+                                size.width.toFloat(), size.height.toFloat())
+                        )
+                        first.consume()
+
                         while (true) {
                             val event = awaitPointerEvent()
-                            event.changes.forEach { change ->
-                                if (change.pressed) {
-                                    pointerDirections[change.id.value] = directionAt(
-                                        change.position.x, change.position.y,
-                                        size.width.toFloat(), size.height.toFloat()
-                                    )
-                                } else {
-                                    pointerDirections.remove(change.id.value)
-                                }
-                                change.consume()
+                            val tracked = event.changes.firstOrNull { it.id == trackId }
+                                ?: break
+                            if (!tracked.pressed) {
+                                publishDirections(emptySet())
+                                tracked.consume()
+                                break
                             }
-                            publishDirections()
-                            if (pointerDirections.isEmpty()) break
+
+                            publishDirections(
+                                directionAt(tracked.position.x, tracked.position.y,
+                                    size.width.toFloat(), size.height.toFloat())
+                            )
+                            tracked.consume()
                         }
                     } finally {
-                        sentDirections.forEach { onDirection(it, false) }
-                        activeDirections = emptySet()
+                        publishDirections(emptySet())
                     }
                 }
             },
