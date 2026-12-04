@@ -1099,15 +1099,16 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    var activeButton: String? = label
-                    onButtonSlide(label, true)
+                    val supportsSlide = label == "A" || label == "B"
+                    var activeButton: String? = if (supportsSlide) label else null
+                    if (supportsSlide) onButtonSlide(label, true) else onPress(true)
                     down.consume()
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val pointer = event.changes.firstOrNull { it.id == down.id }
                             if (pointer == null || !pointer.pressed) break
-                            val ownBounds = buttonTouchBounds[label]
+                            val ownBounds = if (supportsSlide) buttonTouchBounds[label] else null
                             if (ownBounds != null) {
                                 val rootPoint = Offset(ownBounds.left + pointer.position.x, ownBounds.top + pointer.position.y)
                                 val target = listOf("A", "B").firstOrNull { key -> buttonTouchBounds[key]?.contains(rootPoint) == true }
@@ -1121,7 +1122,7 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                         }
                     } finally {
                         isPressed = false
-                        activeButton?.let { onButtonSlide(it, false) }
+                        if (supportsSlide) activeButton?.let { onButtonSlide(it, false) } else onPress(false)
                     }
                 }
             },
