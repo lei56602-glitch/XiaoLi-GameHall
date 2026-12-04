@@ -869,21 +869,14 @@ private fun FloatingJoystick(
         if (width <= 0f || height <= 0f) return emptySet()
         val dx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
         val dy = ((y - height / 2f) / (height / 2f)).coerceIn(-1f, 1f)
-        val ax = kotlin.math.abs(dx)
-        val ay = kotlin.math.abs(dy)
-
-        // 中心留出小死区；进入角区时一次触摸同时输出横向和纵向。
-        if (ax < 0.18f && ay < 0.18f) return emptySet()
-        if (ax > 0.30f && ay > 0.30f) {
-            return buildSet {
-                add(if (dx < 0f) "LEFT" else "RIGHT")
-                add(if (dy < 0f) "UP" else "DOWN")
-            }
-        }
-        return if (ax >= ay) {
-            setOf(if (dx < 0f) "LEFT" else "RIGHT")
-        } else {
-            setOf(if (dy < 0f) "UP" else "DOWN")
+        // X/Y 两轴独立过死区判断；两轴同时有效时直接形成斜向输入。
+        // 中心区域的微小抖动不会触发方向，滑动时每帧实时更新方向集合。
+        val deadzone = 0.18f
+        return buildSet {
+            if (dx < -deadzone) add("LEFT")
+            else if (dx > deadzone) add("RIGHT")
+            if (dy < -deadzone) add("UP")
+            else if (dy > deadzone) add("DOWN")
         }
     }
 
