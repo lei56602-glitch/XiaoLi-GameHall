@@ -861,8 +861,6 @@ private fun ThumbDirectionArea(
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
     fun directionsFor(delta: Offset): Set<String> {
-        val threshold = 18f * density
-        if (kotlin.math.hypot(delta.x, delta.y) < threshold) return emptySet()
         val ax = kotlin.math.abs(delta.x)
         val ay = kotlin.math.abs(delta.y)
         val diagonal = minOf(ax, ay) / maxOf(ax, ay, 0.001f) > 0.414f
@@ -876,13 +874,25 @@ private fun ThumbDirectionArea(
         }
     }
 
-    Canvas(modifier = modifier.pointerInput(Unit) {
+    Canvas(modifier = modifier.pointerInput(size, density) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val pointerId = down.id
             var anchor = down.position
             var sent = emptySet<String>()
+            var gestureMode = false
             var current = down.position
+
+            // 按下位置映射到整个左半屏：无需先滑动就能触发方向。
+            fun directionsAt(position: Offset): Set<String> {
+                val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                val delta = Offset(
+                    (position.x - center.x) / (size.width * 0.5f).coerceAtLeast(1f),
+                    (position.y - center.y) / (size.height * 0.5f).coerceAtLeast(1f)
+                )
+                if (kotlin.math.hypot(delta.x, delta.y) < 0.18f) return emptySet()
+                return directionsFor(Offset(delta.x, delta.y))
+            }
 
             fun publish(next: Set<String>) {
                 (sent - next).forEach { onDirection(it, false) }
@@ -893,6 +903,7 @@ private fun ThumbDirectionArea(
 
             try {
                 fingerPosition = down.position
+                publish(directionsAt(down.position))
                 down.consume()
                 while (true) {
                     val event = awaitPointerEvent()
@@ -903,15 +914,27 @@ private fun ThumbDirectionArea(
                     }
                     current = change.position
                     fingerPosition = current
-                    var delta = current - anchor
-                    val maxRadius = 112.dp.toPx()
-                    val distance = kotlin.math.hypot(delta.x, delta.y)
-                    if (distance > maxRadius) {
-                        val shift = delta * ((distance - maxRadius * 0.55f) / distance)
-                        anchor += shift
-                        delta = current - anchor
+                    val drag = current - anchor
+                    val dragDistance = kotlin.math.hypot(drag.x, drag.y)
+
+                    // 手指开始明显滑动后切换为轨迹识别；轻微抖动仍保持按下位置方向。
+                    if (!gestureMode && dragDistance >= 22f * density) {
+                        gestureMode = true
                     }
-                    publish(directionsFor(delta))
+
+                    if (gestureMode) {
+                        var delta = drag
+                        val maxRadius = 112.dp.toPx()
+                        val distance = kotlin.math.hypot(delta.x, delta.y)
+                        if (distance > maxRadius) {
+                            val shift = delta * ((distance - maxRadius * 0.55f) / distance)
+                            anchor += shift
+                            delta = current - anchor
+                        }
+                        publish(directionsFor(delta))
+                    } else {
+                        publish(directionsAt(current))
+                    }
                     change.consume()
                 }
             } finally {
@@ -930,7 +953,7 @@ private fun ThumbDirectionArea(
                 style = Stroke(width = 1.6.dp.toPx()))
             drawCircle(Color.White.copy(alpha = alpha * 0.58f), radius * 0.72f, point,
                 style = Stroke(width = 1.dp.toPx()))
-            // 指纹状弧线：仅作触点反馈，不承载方向按键命中逻辑。
+            // 指纹状弧线只显示触点位置，不是方向按钮。
             for (i in 0..4) {
                 val inset = i * 3.4.dp.toPx()
                 val r = radius * 0.72f - inset
@@ -946,18 +969,7 @@ private fun ThumbDirectionArea(
                     )
                 }
             }
-            val directionText = when {
-                "UP" in activeDirections && "LEFT" in activeDirections -> "↖"
-                "UP" in activeDirections && "RIGHT" in activeDirections -> "↗"
-                "DOWN" in activeDirections && "LEFT" in activeDirections -> "↙"
-                "DOWN" in activeDirections && "RIGHT" in activeDirections -> "↘"
-                "UP" in activeDirections -> "↑"
-                "DOWN" in activeDirections -> "↓"
-                "LEFT" in activeDirections -> "←"
-                "RIGHT" in activeDirections -> "→"
-                else -> ""
-            }
-            if (directionText.isNotEmpty()) {
+            if (activeDirections.isNotEmpty()) {
                 drawCircle(Color(0xFF1689E8).copy(alpha = alpha * 0.18f), radius * 0.32f, point)
             }
         }
