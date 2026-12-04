@@ -465,7 +465,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
-                Modifier.align(if (wideLayout) Alignment.CenterEnd else Alignment.BottomEnd).padding(end = 22.dp, bottom = if (wideLayout) 0.dp else 18.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1106,7 +1106,21 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                             val ownBounds = if (supportsSlide) buttonTouchBounds[label] else null
                             if (ownBounds != null) {
                                 val rootPoint = Offset(ownBounds.left + pointer.position.x, ownBounds.top + pointer.position.y)
-                                val target = listOf("A", "B").firstOrNull { key -> buttonTouchBounds[key]?.contains(rootPoint) == true }
+                                // A/B 的扩大触控区域可能重叠；重叠时选择距离触控区域中心最近的按键，
+                                // 避免 list 顺序固定导致从 A 滑向 B 时仍被判定为 A。
+                                val target = listOf("A", "B")
+                                    .mapNotNull { key ->
+                                        val bounds = buttonTouchBounds[key]
+                                        if (bounds != null && bounds.contains(rootPoint)) {
+                                            val centerX = (bounds.left + bounds.right) / 2f
+                                            val centerY = (bounds.top + bounds.bottom) / 2f
+                                            val dx = rootPoint.x - centerX
+                                            val dy = rootPoint.y - centerY
+                                            key to (dx * dx + dy * dy)
+                                        } else null
+                                    }
+                                    .minByOrNull { it.second }
+                                    ?.first
                                 if (target != activeButton) {
                                     activeButton?.let { onButtonSlide(it, false) }
                                     target?.let { onButtonSlide(it, true) }
