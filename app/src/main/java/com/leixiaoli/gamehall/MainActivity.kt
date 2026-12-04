@@ -860,18 +860,18 @@ private fun ThumbDirectionArea(
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
     fun directionsFor(delta: Offset): Set<String> {
-        val threshold = 18.dp.value
+        val threshold = 18.dp.toPx()
         if (kotlin.math.hypot(delta.x, delta.y) < threshold) return emptySet()
         val ax = kotlin.math.abs(delta.x)
         val ay = kotlin.math.abs(delta.y)
-        val ratio = if (maxOf(ax, ay) == 0f) 0f else minOf(ax, ay) / maxOf(ax, ay)
-        val horizontal = ratio > 0.414f
-        val vertical = ratio > 0.414f
+        val diagonal = minOf(ax, ay) / maxOf(ax, ay, 0.001f) > 0.414f
         return buildSet {
-            if (horizontal && delta.x < 0f || !vertical && delta.x < 0f) add("LEFT")
-            if (horizontal && delta.x > 0f || !vertical && delta.x > 0f) add("RIGHT")
-            if (vertical && delta.y < 0f || !horizontal && delta.y < 0f) add("UP")
-            if (vertical && delta.y > 0f || !horizontal && delta.y > 0f) add("DOWN")
+            if (ax >= ay || diagonal) {
+                if (delta.x < 0f) add("LEFT") else if (delta.x > 0f) add("RIGHT")
+            }
+            if (ay > ax || diagonal) {
+                if (delta.y < 0f) add("UP") else if (delta.y > 0f) add("DOWN")
+            }
         }
     }
 
