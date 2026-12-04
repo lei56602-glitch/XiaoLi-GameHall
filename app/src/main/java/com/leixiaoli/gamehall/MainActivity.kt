@@ -465,7 +465,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                 onDirection = { name, down -> update(name, down, 0) }
             )
             Column(
-                Modifier.align(if (wideLayout) Alignment.CenterEnd else Alignment.BottomEnd).padding(end = 22.dp, bottom = if (wideLayout) 0.dp else 18.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
