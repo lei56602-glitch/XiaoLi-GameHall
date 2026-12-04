@@ -865,13 +865,28 @@ private fun FloatingJoystick(
     val cell = 44.dp * scale
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    fun setDirections(directions: Set<String>, down: Boolean) {
-        activeDirections = if (down) activeDirections + directions else activeDirections - directions
-        directions.forEach { onDirection(it, down) }
+    fun directionAt(x: Float, y: Float, width: Float, height: Float): Set<String> {
+        if (width <= 0f || height <= 0f) return emptySet()
+        val dx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
+        val dy = ((y - height / 2f) / (height / 2f)).coerceIn(-1f, 1f)
+        val ax = kotlin.math.abs(dx)
+        val ay = kotlin.math.abs(dy)
+
+        // 中心留出小死区；进入角区时一次触摸同时输出横向和纵向。
+        if (ax < 0.18f && ay < 0.18f) return emptySet()
+        if (ax > 0.30f && ay > 0.30f) {
+            return buildSet {
+                add(if (dx < 0f) "LEFT" else "RIGHT")
+                add(if (dy < 0f) "UP" else "DOWN")
+            }
+        }
+        return if (ax >= ay) {
+            setOf(if (dx < 0f) "LEFT" else "RIGHT")
+        } else {
+            setOf(if (dy < 0f) "UP" else "DOWN")
+        }
     }
 
-    // 3×3触控区：四边是单方向，四角是斜向组合。
-    // 单指按右下角会同时点亮RIGHT和DOWN，并同时向模拟器发送两个方向。
     Box(
         modifier = modifier
             .size(cell * 3)
@@ -881,29 +896,69 @@ private fun FloatingJoystick(
                         change.consume()
                         onMove(Offset(dragAmount.x / density, dragAmount.y / density))
                     }
+                } else awaitEachGesture {
+                    val pointerDirections = mutableMapOf<Long, Set<String>>()
+                    var sentDirections = emptySet<String>()
+
+                    fun publishDirections() {
+                        val next = pointerDirections.values.flatten().toSet()
+                        (sentDirections - next).forEach { onDirection(it, false) }
+                        (next - sentDirections).forEach { onDirection(it, true) }
+                        sentDirections = next
+                        activeDirections = next
+                    }
+
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    pointerDirections[first.id.value] = directionAt(
+                        first.position.x, first.position.y, size.width.toFloat(), size.height.toFloat()
+                    )
+                    publishDirections()
+                    first.consume()
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { change ->
+                                if (change.pressed) {
+                                    pointerDirections[change.id.value] = directionAt(
+                                        change.position.x, change.position.y,
+                                        size.width.toFloat(), size.height.toFloat()
+                                    )
+                                } else {
+                                    pointerDirections.remove(change.id.value)
+                                }
+                                change.consume()
+                            }
+                            publishDirections()
+                            if (pointerDirections.isEmpty()) break
+                        }
+                    } finally {
+                        sentDirections.forEach { onDirection(it, false) }
+                        activeDirections = emptySet()
+                    }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("UP", "LEFT"), "↖", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
-                DirectionPadKey(setOf("UP"), "▲", cell, opacity, editMode, activeDirections, ::setDirections)
-                DirectionPadKey(setOf("UP", "RIGHT"), "↗", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+                DirectionPadKey(setOf("UP", "LEFT"), "↖", cell, opacity, activeDirections, diagonal = true)
+                DirectionPadKey(setOf("UP"), "▲", cell, opacity, activeDirections)
+                DirectionPadKey(setOf("UP", "RIGHT"), "↗", cell, opacity, activeDirections, diagonal = true)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("LEFT"), "◀", cell, opacity, editMode, activeDirections, ::setDirections)
+                DirectionPadKey(setOf("LEFT"), "◀", cell, opacity, activeDirections)
                 Box(
                     Modifier.size(cell)
                         .background(Color(0x663C4A60).copy(alpha = opacity), RoundedCornerShape(7.dp))
                         .border(1.dp, Color(0x889CB2D0).copy(alpha = opacity), RoundedCornerShape(7.dp))
                 )
-                DirectionPadKey(setOf("RIGHT"), "▶", cell, opacity, editMode, activeDirections, ::setDirections)
+                DirectionPadKey(setOf("RIGHT"), "▶", cell, opacity, activeDirections)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("DOWN", "LEFT"), "↙", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
-                DirectionPadKey(setOf("DOWN"), "▼", cell, opacity, editMode, activeDirections, ::setDirections)
-                DirectionPadKey(setOf("DOWN", "RIGHT"), "↘", cell, opacity, editMode, activeDirections, ::setDirections, diagonal = true)
+                DirectionPadKey(setOf("DOWN", "LEFT"), "↙", cell, opacity, activeDirections, diagonal = true)
+                DirectionPadKey(setOf("DOWN"), "▼", cell, opacity, activeDirections)
+                DirectionPadKey(setOf("DOWN", "RIGHT"), "↘", cell, opacity, activeDirections, diagonal = true)
             }
         }
     }
@@ -915,31 +970,12 @@ private fun DirectionPadKey(
     symbol: String,
     cell: androidx.compose.ui.unit.Dp,
     opacity: Float,
-    editMode: Boolean,
     activeDirections: Set<String>,
-    onDirectionsChange: (Set<String>, Boolean) -> Unit,
     diagonal: Boolean = false
 ) {
-    val isPressed = directions.any { it in activeDirections }
+    val isPressed = directions.all { it in activeDirections }
     Box(
         Modifier.size(cell)
-            .pointerInput(directions, editMode) {
-                if (!editMode) awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    onDirectionsChange(directions, true)
-                    down.consume()
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pointer = event.changes.firstOrNull { it.id == down.id }
-                            if (pointer == null || !pointer.pressed) break
-                            pointer.consume()
-                        }
-                    } finally {
-                        onDirectionsChange(directions, false)
-                    }
-                }
-            }
             .background(
                 if (isPressed) Color(0xFF347BCB).copy(alpha = opacity)
                 else (if (diagonal) Color(0x9953647C) else Color(0xAA53647C)).copy(alpha = opacity),
