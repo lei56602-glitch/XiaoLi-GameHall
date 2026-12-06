@@ -28,31 +28,84 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+private object NesCoverIndex {
+    @Volatile private var values: Map<String, String>? = null
+
+    private fun normalize(value: String): String =
+        value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
+
+    private fun lookupKeys(source: String): List<String> {
+        val base = source.substringBefore(" (").substringBefore(" [").trim()
+        val variants = linkedSetOf(base)
+        if (base.startsWith("The ", ignoreCase = true)) variants.add(base.drop(4))
+        if (base.endsWith(", The", ignoreCase = true)) variants.add(base.dropLast(5))
+        if (base.startsWith("A ", ignoreCase = true)) variants.add(base.drop(2))
+        if (base.endsWith(", A", ignoreCase = true)) variants.add(base.dropLast(3))
+        return variants.map(::normalize).filter(String::isNotBlank)
+    }
+
+    fun find(context: Context, databaseName: String): String? {
+        var index = values
+        if (index == null) {
+            synchronized(this) {
+                index = values
+                if (index == null) {
+                    val loaded = runCatching {
+                        context.applicationContext.assets.open("nes_cover_index.json").bufferedReader(Charsets.UTF_8).use { reader ->
+                            val json = org.json.JSONObject(reader.readText())
+                            buildMap {
+                                val keys = json.keys()
+                                while (keys.hasNext()) {
+                                    val key = keys.next()
+                                    val value = json.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                                    if (value != null) put(key, value)
+                                }
+                            }
+                        }
+                    }.getOrDefault(emptyMap())
+                    values = loaded
+                    index = loaded
+                }
+            }
+        }
+        val lookup = index ?: return null
+        return lookupKeys(databaseName).firstNotNullOfOrNull { lookup[it] }
+    }
+}
+
 @Composable
 fun GameCover(context: Context, identity: NesGameIdentity?, title: String) {
     var cover by remember(identity?.crc32) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(identity?.crc32, identity?.databaseName) {
+    val coverFileName = remember(identity?.databaseName) {
+        identity?.databaseName?.let { NesCoverIndex.find(context, it) }
+    }
+    LaunchedEffect(identity?.crc32, coverFileName) {
         cover = withContext(Dispatchers.IO) {
-            val dbName = identity?.databaseName ?: return@withContext null
+            if (identity == null || coverFileName == null) return@withContext null
             val key = identity.crc32
             val folder = File(context.cacheDir, "nes-covers").apply { mkdirs() }
             val cached = File(folder, "$key.png")
-            if (!cached.exists()) {
-                val fileName = dbName.substringBeforeLast('.', dbName).replace(Regex("[&*/:<>?\\\\|]"), "_") + ".png"
-                val encoded = java.net.URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
+            if (!cached.exists() || cached.length() == 0L) {
+                cached.delete()
+                val encoded = java.net.URLEncoder.encode(coverFileName, "UTF-8").replace("+", "%20")
                 val url = "https://thumbnails.libretro.com/Nintendo%20-%20Nintendo%20Entertainment%20System/Named_Boxarts/$encoded"
                 runCatching {
                     val connection = URL(url).openConnection() as HttpURLConnection
-                    connection.connectTimeout = 4500
-                    connection.readTimeout = 4500
-                    connection.instanceFollowRedirects = true
-                    connection.setRequestProperty("User-Agent", "XiaoLiGameHall/1.0")
-                    connection.connect()
-                    if (connection.responseCode == 200) {
-                        connection.inputStream.use { input -> cached.outputStream().use { output -> input.copyTo(output) } }
+                    try {
+                        connection.connectTimeout = 4500
+                        connection.readTimeout = 4500
+                        connection.instanceFollowRedirects = true
+                        connection.setRequestProperty("User-Agent", "XiaoLiGameHall/1.0")
+                        if (connection.responseCode == 200) {
+                            connection.inputStream.use { input ->
+                                cached.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                    } finally {
+                        connection.disconnect()
                     }
-                    connection.disconnect()
                 }
+                if (cached.exists() && cached.length() == 0L) cached.delete()
             }
             if (cached.exists() && cached.length() > 0L) {
                 runCatching { BitmapFactory.decodeFile(cached.absolutePath)?.asImageBitmap() }.getOrNull()
