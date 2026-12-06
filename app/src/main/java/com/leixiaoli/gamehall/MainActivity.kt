@@ -1,6 +1,7 @@
 package com.leixiaoli.gamehall
 
 import android.content.Context
+import android.widget.Toast
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
@@ -139,7 +140,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
-    var message by remember { mutableStateOf("导入你自己合法取得的 .nes 游戏文件") }
     var gameQuery by remember { mutableStateOf("") }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -194,7 +194,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 
     if (currentGame == null) {
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF10131D))
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))
         ) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
@@ -237,14 +237,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    message, color = Color(0xFFB8C4D7), fontSize = 11.sp,
-                                    modifier = Modifier.weight(1f), maxLines = 2
-                                )
+                                Text("导入本地游戏文件", color = Color(0xFF9EAABD), fontSize = 12.sp, modifier = Modifier.weight(1f))
                                 Button(
                                     onClick = {
                                         runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GAME_DOWNLOAD_URL)))
+                                            selectedTab = "下载"
                                         }.onFailure {
                                             message = "未找到可打开网页的浏览器"
                                         }
@@ -256,13 +253,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                         }
 
-                        OutlinedTextField(
+                        if (games.size > 3) OutlinedTextField(
                             value = gameQuery,
                             onValueChange = { gameQuery = it },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                             singleLine = true,
                             shape = RoundedCornerShape(18.dp),
-                            placeholder = { Text("搜索已导入游戏", color = Color(0xFF9BA7BA)) },
+                            placeholder = { Text("搜索游戏名称", color = Color(0xFF9BA7BA)) },
                             leadingIcon = { Text("⌕", color = Color(0xFF9BA7BA), fontSize = 23.sp) },
                             colors = androidx.compose.material3.TextFieldDefaults.colors(
                                 focusedContainerColor = Color(0xFF252D40),
@@ -280,7 +277,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             fontSize = 18.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
                         )
-                        val filteredGames = games.filter { it.nameWithoutExtension.contains(gameQuery.trim(), ignoreCase = true) }
+                        val filteredGames = games.filter { cleanGameName(it).contains(gameQuery.trim(), ignoreCase = true) }
                         if (filteredGames.isEmpty()) {
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 Text(
@@ -295,11 +292,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
-                                    val title = game.nameWithoutExtension
+                                    val title = cleanGameName(game)
                                     val isTank = title.contains("坦克")
                                     Row(
                                         Modifier.fillMaxWidth()
-                                            .background(Color(0xFF242D40), RoundedCornerShape(20.dp))
+                                            .shadow(10.dp, RoundedCornerShape(20.dp))
+                                            .background(Brush.linearGradient(listOf(Color(0xB83B465B), Color(0xA8212939))), RoundedCornerShape(20.dp))
+                                            .border(1.dp, Color(0x33D8E5FF), RoundedCornerShape(20.dp))
                                             .clickable { currentGame = game }
                                             .padding(horizontal = 16.dp, vertical = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -326,18 +325,15 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         Button(
                                             onClick = { currentGame = game },
                                             shape = RoundedCornerShape(26.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF08C879)),
-                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 7.dp)
-                                        ) { Text("运行", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color(0xFF53E0A5)),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF39D995)),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp, vertical = 7.dp),
+                                            modifier = Modifier.height(42.dp)
+                                        ) { Text("开始", color = Color(0xFF53E0A5), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                                     }
                                 }
                             }
                         }
-                        Text(
-                            "游戏文件保存在本机，不会上传。",
-                            color = Color(0xFF66738A), fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                        )
                     }
                 }
                 "存档" -> {
@@ -390,6 +386,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         Spacer(Modifier.height(12.dp))
                         Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
+                        Spacer(Modifier.height(18.dp))
+                        Text("隐私与存储", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("游戏文件和存档保存在本机应用目录，不会上传。卸载应用可能会清除本地文件。", color = Color(0xFF8491A6), fontSize = 12.sp)
                     }
                 }
             }
@@ -399,14 +398,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("游戏库", "存档", "设置").forEach { tab ->
+                listOf("游戏库", "下载", "存档", "设置").forEach { tab ->
                     Column(
                         Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            when (tab) { "游戏库" -> "▣"; "存档" -> "▤"; else -> "⚙" },
+                            when (tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; else -> "⚙" },
                             color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA),
                             fontSize = 22.sp
                         )
@@ -421,6 +420,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     } else {
         PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
     }
+}
+
+private fun cleanGameName(file: File): String {
+    val raw = file.nameWithoutExtension
+    return raw.replace(Regex("(?i)^\\s*(FC|NES)[ _-]*"), "").trim().ifBlank { raw }
 }
 
 private fun queryName(context: Context, uri: Uri): String? =
