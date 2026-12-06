@@ -1,11 +1,13 @@
 package com.leixiaoli.gamehall
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -186,67 +188,239 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
+    val uiPrefs = remember { context.getSharedPreferences("game_hall_ui", Context.MODE_PRIVATE) }
+    var selectedTab by remember { mutableStateOf("游戏库") }
+    var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
+
     if (currentGame == null) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.Center
+            Modifier.fillMaxSize().background(Color(0xFF10131D))
         ) {
-            Text("小李游戏厅", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text("FC / NES 模拟器", color = Color(0xFF9CA8BA), fontSize = 14.sp)
-            Spacer(Modifier.height(26.dp))
-            Button(
-                onClick = { importer.launch(arrayOf("*/*")) },
-                Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8))
-            ) { Text("＋  导入游戏文件（.nes）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            Spacer(Modifier.height(10.dp))
-            Text(message, color = Color(0xFF9CA8BA), fontSize = 12.sp)
-            Spacer(Modifier.height(24.dp))
-            Text("已导入游戏（${games.size}）", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = gameQuery,
-                onValueChange = { gameQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("搜索游戏名称或关键词") },
-                leadingIcon = { Text("⌕", color = Color(0xFF68A7FF), fontSize = 20.sp) }
-            )
-            Spacer(Modifier.height(8.dp))
-            val filteredGames = games.filter { it.name.contains(gameQuery.trim(), ignoreCase = true) }
-            if (games.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
-                }
-            } else if (filteredGames.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("没有找到匹配的游戏", color = Color(0xFF778397))
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filteredGames, key = { it.absolutePath }) { game ->
-                        Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF1C2330), RoundedCornerShape(12.dp))
-                                .clickable { currentGame = game }.padding(horizontal = 15.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            Row(
+                Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "‹", color = Color.White, fontSize = 36.sp,
+                    modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(end = 18.dp)
+                )
+                Text(
+                    "小李游戏厅", color = Color.White, fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "⚙", color = Color.White, fontSize = 26.sp,
+                    modifier = Modifier.clickable { selectedTab = "设置" }.padding(horizontal = 6.dp)
+                )
+            }
+
+            when (selectedTab) {
+                "游戏库" -> {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(Color(0xFF20283A))
+                                .padding(horizontal = 20.dp, vertical = 16.dp)
                         ) {
-                            Text("FC", color = Color(0xFF68A7FF), fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(13.dp))
-                            Text(game.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("运行", color = Color(0xFF68A7FF), fontSize = 13.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "FC / NES 模拟器", color = Color(0xFFB5C0D2),
+                                    fontSize = 19.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { importer.launch(arrayOf("*/*")) },
+                                    shape = RoundedCornerShape(28.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF11BFD2)),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                                ) { Text("导入游戏文件", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    message, color = Color(0xFFB8C4D7), fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f), maxLines = 2
+                                )
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GAME_DOWNLOAD_URL)))
+                                        }.onFailure {
+                                            message = "未找到可打开网页的浏览器"
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(24.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8)),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 7.dp)
+                                ) { Text("下载游戏", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = gameQuery,
+                            onValueChange = { gameQuery = it },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            placeholder = { Text("搜索已导入游戏", color = Color(0xFF9BA7BA)) },
+                            leadingIcon = { Text("⌕", color = Color(0xFF9BA7BA), fontSize = 23.sp) },
+                            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF252D40),
+                                unfocusedContainerColor = Color(0xFF252D40),
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = Color(0xFF12C5D8)
+                            )
+                        )
+
+                        Text(
+                            "已导入游戏（${games.size}）", color = Color.White,
+                            fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
+                        )
+                        val filteredGames = games.filter { it.nameWithoutExtension.contains(gameQuery.trim(), ignoreCase = true) }
+                        if (filteredGames.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (games.isEmpty()) "还没有游戏，点击上方按钮导入本地 .nes 文件" else "没有找到匹配的游戏",
+                                    color = Color(0xFF7F8BA0), fontSize = 14.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(filteredGames, key = { it.absolutePath }) { game ->
+                                    val title = game.nameWithoutExtension
+                                    val isTank = title.contains("坦克")
+                                    val tileColor = if (isTank) Color(0xFF315D4A) else Color(0xFF643B48)
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .background(Color(0xFF242D40), RoundedCornerShape(20.dp))
+                                            .clickable { currentGame = game }
+                                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            Modifier.size(76.dp)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        if (isTank) listOf(Color(0xFF4C8D69), Color(0xFF243F48))
+                                                        else listOf(Color(0xFFB94B45), Color(0xFF492C55))
+                                                    ),
+                                                    RoundedCornerShape(13.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(if (isTank) "▰" else "✦", color = Color(0xFFE9F2E8), fontSize = 35.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(if (isTank) "经典街机版" else "FC / NES 游戏", color = Color(0xFFAAB5C7), fontSize = 13.sp)
+                                        }
+                                        Button(
+                                            onClick = { currentGame = game },
+                                            shape = RoundedCornerShape(26.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF08C879)),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 7.dp)
+                                        ) { Text("运行", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "游戏文件保存在本机，不会上传。",
+                            color = Color(0xFF66738A), fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+                "存档" -> {
+                    val saveDirectory = File(context.filesDir, "saves")
+                    val saves = saveDirectory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text("游戏存档", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(16.dp))
+                        if (saves.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text("还没有存档\n进入游戏后，在暂停菜单中保存进度。", color = Color(0xFF8491A6), fontSize = 14.sp)
+                            }
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(saves, key = { it.absolutePath }) { save ->
+                                    Column(
+                                        Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(14.dp)).padding(16.dp)
+                                    ) {
+                                        Text(save.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${save.length()} 字节", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+                else -> {
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text("设置", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(18.dp))
+                        Row(
+                            Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(16.dp)).padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("方向识别模式", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (eightDirectionMode) "八方向：支持斜向移动与射击" else "四方向：适合坦克大战等直角转向游戏",
+                                    color = Color(0xFF9BA8BC), fontSize = 12.sp
+                                )
+                            }
+                            Text(
+                                if (eightDirectionMode) "八方向" else "四方向",
+                                color = Color(0xFF16C5D8), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    eightDirectionMode = !eightDirectionMode
+                                    uiPrefs.edit().putBoolean("eight_direction_mode", eightDirectionMode).apply()
+                                }.padding(8.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
+                    }
+                }
             }
-            Text("游戏文件保存在本机，不会上传。", color = Color(0xFF647187), fontSize = 11.sp)
+
+            Row(
+                Modifier.fillMaxWidth().height(66.dp).background(Color(0xFF171E2C)).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("游戏库", "存档", "设置").forEach { tab ->
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            when (tab) { "游戏库" -> "▣"; "存档" -> "▤"; else -> "⚙" },
+                            color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA),
+                            fontSize = 22.sp
+                        )
+                        Text(
+                            tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                            fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
         }
     } else {
-        PlayerScreen(game = currentGame!!, onExit = { currentGame = null })
+        PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
     }
 }
 
@@ -262,6 +436,8 @@ private fun uniqueFile(dir: File, name: String): File {
     while (file.exists()) file = File(dir, "$base ($i).$ext").also { i++ }
     return file
 }
+
+private const val GAME_DOWNLOAD_URL = "https://www.games12345.com/games/index.php?query=%E5%9D%A6%E5%85%8B"
 
 private const val A = 1
 private const val B = 2
@@ -285,7 +461,7 @@ private fun cheatFormatError(value: String): String? {
 }
 
 @Composable
-private fun PlayerScreen(game: File, onExit: () -> Unit) {
+private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit: () -> Unit) {
     val context = LocalContext.current
     val engine = remember { NesEngine.get() }
     val pressed = remember { mutableStateMapOf<String, Boolean>() }
@@ -458,6 +634,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                         .fillMaxHeight()
                         .fillMaxWidth(0.5f),
                     opacity = globalOpacity,
+                    eightDirectionMode = eightDirectionMode,
                     onDirection = { name, down -> update(name, down, 0) }
                 )
             }
@@ -854,31 +1031,46 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 private fun ThumbDirectionArea(
     modifier: Modifier,
     opacity: Float = 1f,
+    eightDirectionMode: Boolean = true,
     onDirection: (String, Boolean) -> Unit
 ) {
     val density = LocalDensity.current.density
     var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    // 双轴独立识别：不再按角度把触控区域切成八个扇区。
-    // 主轴先确认直线方向；次轴达到更高门槛且比例足够时，才加入斜方向。
-    fun classifyDirection(vector: Offset, previous: Set<String>): Set<String> {
+    // 方向状态与轨迹状态分离：不再拿当前输出按键集合充当运动历史。
+    fun classifyDirection(vector: Offset, previousMotion: Set<String>): Set<String> {
         val ax = kotlin.math.abs(vector.x)
         val ay = kotlin.math.abs(vector.y)
         val major = maxOf(ax, ay)
         val minor = minOf(ax, ay)
-        val wasDiagonal = previous.size == 2
+        val wasMoving = previousMotion.isNotEmpty()
+        if (major < (if (wasMoving) 8f else 14f) * density) return emptySet()
 
-        val primaryThreshold = if (previous.isEmpty()) 14f * density else 8f * density
-        if (major < primaryThreshold) return emptySet()
+        if (!eightDirectionMode) {
+            // 四方向模式采用主轴锁定与滞回，避免接近 45° 时左右/上下反复跳变。
+            val previousHorizontal = previousMotion.contains("LEFT") || previousMotion.contains("RIGHT")
+            val previousVertical = previousMotion.contains("UP") || previousMotion.contains("DOWN")
+            val horizontal = when {
+                previousHorizontal && ax >= ay * 0.78f -> true
+                previousVertical && ay >= ax * 0.78f -> false
+                else -> ax >= ay
+            }
+            return when {
+                horizontal && vector.x < 0f -> setOf("LEFT")
+                horizontal && vector.x > 0f -> setOf("RIGHT")
+                !horizontal && vector.y < 0f -> setOf("UP")
+                !horizontal && vector.y > 0f -> setOf("DOWN")
+                else -> emptySet()
+            }
+        }
 
         val ratio = minor / major.coerceAtLeast(1f)
+        val wasDiagonal = previousMotion.size == 2
         val diagonal = if (wasDiagonal) {
-            // 已经进入斜方向后，允许更大的比例波动，避免斜方向抖动闪烁。
             ratio >= 0.42f && minor >= 8f * density
         } else {
-            // 新进入斜方向需要更明确的次轴位移，保护上下左右直线操作。
-            ratio >= 0.58f && minor >= 18f * density
+            ratio >= 0.65f && minor >= 12f * density
         }
 
         return buildSet {
@@ -891,26 +1083,26 @@ private fun ThumbDirectionArea(
         }
     }
 
-    Canvas(modifier = modifier.pointerInput(density) {
+    Canvas(modifier = modifier.pointerInput(density, eightDirectionMode) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val pointerId = down.id
             var anchor = down.position
-            var sent = emptySet<String>()
-            var current = down.position
-            var filteredIntent = Offset.Zero
-            var hasIntentSample = false
+            var sentDirections = emptySet<String>()
+            var previousMotion = emptySet<String>()
+            var lastOutputVector = Offset.Zero
+            val samples = java.util.ArrayDeque<Pair<Long, Offset>>()
             val maxRadius = 112.dp.toPx()
+            val reversalDistance = 7.dp.toPx()
 
             fun publish(next: Set<String>) {
-                (sent - next).forEach { onDirection(it, false) }
-                (next - sent).forEach { onDirection(it, true) }
-                sent = next
+                (sentDirections - next).forEach { onDirection(it, false) }
+                (next - sentDirections).forEach { onDirection(it, true) }
+                sentDirections = next
                 activeDirections = next
             }
 
             try {
-                // 按下位置只记录为本次手势原点，不再根据它在左半屏的位置猜方向。
                 fingerPosition = down.position
                 publish(emptySet())
                 down.consume()
@@ -923,36 +1115,54 @@ private fun ThumbDirectionArea(
                         break
                     }
 
-                    current = change.position
+                    val current = change.position
+                    val now = SystemClock.uptimeMillis()
                     fingerPosition = current
-                    var intent = current - anchor
-                    val distance = kotlin.math.hypot(intent.x, intent.y)
-
-                    // 长距离拖动时缓慢前移参考点，避免向量无限增大或失去反向操作空间。
-                    if (distance > maxRadius) {
-                        val shiftDistance = distance - maxRadius * 0.55f
-                        anchor += intent * (shiftDistance / distance)
-                        intent = current - anchor
-                        filteredIntent = intent
-                        hasIntentSample = true
-                    } else {
-                        // 短窗口轨迹滤波：保留快速响应，同时抑制单帧坐标抖动。
-                        filteredIntent = if (hasIntentSample) {
-                            Offset(
-                                filteredIntent.x * 0.25f + intent.x * 0.75f,
-                                filteredIntent.y * 0.25f + intent.y * 0.75f
-                            )
-                        } else {
-                            hasIntentSample = true
-                            intent
-                        }
+                    samples.addLast(now to current)
+                    while (samples.size > 2 && now - samples.peekFirst().first > 80L) {
+                        samples.removeFirst()
                     }
 
-                    publish(classifyDirection(filteredIntent, sent))
+                    val rawIntent = current - anchor
+                    val firstSample = samples.peekFirst()?.second ?: current
+                    val recentTrend = current - firstSample
+                    val trendStrong = hypot(recentTrend.x, recentTrend.y) >= reversalDistance
+
+                    // 明确反向时优先采用最近轨迹趋势，并重置参考点；
+                    // 不要求手指先退回旧锚点另一侧，降低方向切换迟滞。
+                    val reversingX =
+                        (previousMotion.contains("LEFT") && recentTrend.x > reversalDistance) ||
+                        (previousMotion.contains("RIGHT") && recentTrend.x < -reversalDistance)
+                    val reversingY =
+                        (previousMotion.contains("UP") && recentTrend.y > reversalDistance) ||
+                        (previousMotion.contains("DOWN") && recentTrend.y < -reversalDistance)
+                    val reversing = trendStrong && (reversingX || reversingY)
+
+                    val intent = if (reversing) {
+                        val trendLength = hypot(recentTrend.x, recentTrend.y).coerceAtLeast(1f)
+                        val anchorDistance = minOf(trendLength, 44.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                        anchor = current - recentTrend * (anchorDistance / trendLength)
+                        recentTrend
+                    } else {
+                        rawIntent
+                    }
+
+                    val distance = hypot(intent.x, intent.y)
+                    if (!reversing && distance > maxRadius) {
+                        // 只在超出有效半径时有限度跟随锚点，避免长距离拖动失控。
+                        val targetRadius = maxRadius * 0.62f
+                        val shift = distance - targetRadius
+                        anchor += intent * (shift / distance)
+                    }
+
+                    val vector = if (reversing) intent else current - anchor
+                    val nextMotion = classifyDirection(vector, previousMotion)
+                    previousMotion = nextMotion
+                    lastOutputVector = vector
+                    publish(nextMotion)
                     change.consume()
                 }
             } finally {
-                // 无论正常抬手还是手势中断，都释放本次手指按住的全部方向。
                 publish(emptySet())
                 fingerPosition = null
             }
@@ -962,8 +1172,7 @@ private fun ThumbDirectionArea(
         if (point != null) {
             val alpha = opacity.coerceIn(0.15f, 1f)
             val radius = 27.dp.toPx()
-            val glow = Color(0xFF72C4FF).copy(alpha = alpha * 0.16f)
-            drawCircle(glow, radius * 1.55f, point)
+            drawCircle(Color(0xFF72C4FF).copy(alpha = alpha * 0.16f), radius * 1.55f, point)
             drawCircle(Color(0xFF8FD2FF).copy(alpha = alpha * 0.72f), radius, point,
                 style = Stroke(width = 1.6.dp.toPx()))
             drawCircle(Color.White.copy(alpha = alpha * 0.58f), radius * 0.72f, point,
