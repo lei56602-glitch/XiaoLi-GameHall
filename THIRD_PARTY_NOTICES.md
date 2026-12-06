@@ -26,3 +26,10 @@ No copyrighted game ROMs are distributed with this application. Users must suppl
 
 ## Game box-art lookup
 - Box-art images are fetched on demand from the RetroArch / libretro thumbnail service and cached locally. They are not bundled with the APK.
+
+## MAME 2016 libretro arcade core
+- Upstream source: https://github.com/libretro/mame2016-libretro
+- Upstream core documentation: https://docs.libretro.com/library/mame2016/
+- License: GNU General Public License version 2 or later (GPL-2.0-or-later); see the upstream `LICENSE.md`.
+- The Android ARM64 shared core is fetched from the official Libretro buildbot at build time: https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mame2016_libretro_android.so.zip
+- The app's JNI frontend is maintained in `core/jni/arcade_bridge.cpp`. No arcade ROMs or BIOS files are bundled. Users must supply ROM sets and BIOS files they are legally entitled to use. MAME 2016 expects ROM sets compatible with MAME 0.174.
