@@ -43,6 +43,9 @@ int readAudio(int16_t* out, int maxFrames);
 // Sample rate reported by the core after load (e.g. 44100). 0 before load.
 int audioSampleRate();
 
+// Native core frame rate (NTSC/PAL), in frames per second.
+double frameRate();
+
 // Push controller state. `bits` layout:
 //   bit0 A, bit1 B, bit2 Select, bit3 Start, bit4 Up, bit5 Down, bit6 Left, bit7 Right
 void setControllerInput(int port, uint8_t bits);
