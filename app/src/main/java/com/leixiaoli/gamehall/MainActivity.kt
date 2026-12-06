@@ -609,7 +609,6 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var showControlSettings by remember { mutableStateOf(false) }
     var showGamepadMapping by remember { mutableStateOf(false) }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
-    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
@@ -619,6 +618,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     val gamepadPrefs = remember(game.absolutePath) {
         context.getSharedPreferences("gamepad_map_" + game.absolutePath.hashCode(), Context.MODE_PRIVATE)
     }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     val gamepadTargets = listOf("A", "B", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
         "A" -> KeyEvent.KEYCODE_BUTTON_A
