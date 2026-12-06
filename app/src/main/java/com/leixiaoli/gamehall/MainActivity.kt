@@ -167,12 +167,57 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var currentGame by remember { mutableStateOf<File?>(null) }
     var gameQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf("游戏库") }
+    var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
+    fun defaultGamepadKey(target: String): Int = when (target) {
+        "UP" -> KeyEvent.KEYCODE_DPAD_UP
+        "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "A" -> KeyEvent.KEYCODE_BUTTON_A
+        "B" -> KeyEvent.KEYCODE_BUTTON_B
+        "X" -> KeyEvent.KEYCODE_BUTTON_X
+        "Y" -> KeyEvent.KEYCODE_BUTTON_Y
+        "L" -> KeyEvent.KEYCODE_BUTTON_L1
+        "R" -> KeyEvent.KEYCODE_BUTTON_R1
+        "START" -> KeyEvent.KEYCODE_BUTTON_START
+        else -> KeyEvent.KEYCODE_BUTTON_SELECT
+    }
+    fun mappedGamepadKey(target: String): Int = gamepadSettingsPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    fun gamepadTargetLabel(target: String): String = when(target) {
+        "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
+        "A" -> "A 键"; "B" -> "B 键"; "X" -> "X 键"; "Y" -> "Y 键"
+        "L" -> "L 键"; "R" -> "R 键"; "START" -> "开始"; else -> "选择"
+    }
     val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
     var pendingDownloadId by remember {
         mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
     }
     val downloadManager = remember {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
+
+    DisposableEffect(selectedTab, learningGamepadTarget) {
+        if (selectedTab == "手柄设置") {
+            GamepadInputRouter.keyListener = { keyCode, isDown ->
+                val target = learningGamepadTarget
+                if (target != null && isDown) {
+                    gamepadTargets.forEach { existing ->
+                        if (existing != target && mappedGamepadKey(existing) == keyCode) {
+                            gamepadSettingsPrefs.edit().putInt("key_" + existing, -1).apply()
+                        }
+                    }
+                    gamepadSettingsPrefs.edit().putInt("key_" + target, keyCode).apply()
+                    learningGamepadTarget = null
+                    Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")} → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
+                    true
+                } else false
+            }
+        }
+        onDispose {
+            if (selectedTab == "手柄设置") GamepadInputRouter.keyListener = null
+        }
     }
 
     // 下载监听固定在游戏库根页面，不随“下载”标签离开而注销。
@@ -350,9 +395,33 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
 
     if (currentGame == null) {
-        Column(
-            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wideLayout = maxWidth > maxHeight
+            Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
+                if (wideLayout) {
+                    Column(
+                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+                        listOf("游戏库", "下载", "存档", "设置").forEach { tab ->
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
+                                    .background(if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .clickable { selectedTab = tab },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(when(tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; else -> "⚙" },
+                                    color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
+                                Text(tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                    fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -565,7 +634,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 }
             }
 
-            Row(
+            if (!wideLayout) Row(
                 Modifier.fillMaxWidth().height(66.dp).background(Color(0xFF171E2C)).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
@@ -588,6 +657,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     }
                 }
             }
+                }
         }
     } else {
         PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
