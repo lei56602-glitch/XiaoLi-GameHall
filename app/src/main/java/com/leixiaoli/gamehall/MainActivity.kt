@@ -114,6 +114,7 @@ import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.NesEngine
 import java.io.File
+import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
@@ -354,21 +355,31 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             }
 
             val localText = record.third.first
-            if (localText.isNullOrBlank()) {
-                delay(1000)
-                continue
-            }
 
-            // SUCCESSFUL 也不代表文件 URI 已立即可读；读取失败就继续轮询，直到读到完整 ROM。
+            // SUCCESSFUL 也不代表文件已立即可读；优先直接按任务 ID 取文件，
+            // 即使系统没有返回 COLUMN_LOCAL_URI，也先尝试这一条路径。
             val importResult = runCatching {
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val temp = File.createTempFile("incoming_", ".download", directory)
                     try {
-                        val localUri = Uri.parse(localText)
-                        context.contentResolver.openInputStream(localUri)?.use { input ->
-                            temp.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("下载文件暂时不可读取")
+                        // 某些 Android 系统返回的 COLUMN_LOCAL_URI 不允许应用直接打开，
+                        // 因此优先使用 DownloadManager.openDownloadedFile，URI 仅作备用。
+                        val copiedFromTask = runCatching {
+                            downloadManager.openDownloadedFile(id).use { descriptor ->
+                                FileInputStream(descriptor.fileDescriptor).use { input ->
+                                    temp.outputStream().use { output -> input.copyTo(output) }
+                                }
+                            }
+                        }.isSuccess && temp.length() >= 16L
+                        if (!copiedFromTask) {
+                            temp.delete()
+                            val uriText = localText?.takeIf { it.isNotBlank() }
+                                ?: error("下载文件暂时不可读取")
+                            context.contentResolver.openInputStream(Uri.parse(uriText))?.use { input ->
+                                temp.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("下载文件暂时不可读取")
+                        }
                         if (temp.length() < 16L) error("下载文件尚未完整写入")
                         val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
                         if (!valid) throw InvalidDownloadedRomException("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
@@ -414,7 +425,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     Toast.LENGTH_LONG
                 ).show()
             } else {
-                games.add(0, target)
+                if (games.none { it.absolutePath == target.absolutePath }) {
+                    games.add(0, target)
+                }
                 gameQuery = ""
                 selectedTab = "游戏库"
                 Toast.makeText(
