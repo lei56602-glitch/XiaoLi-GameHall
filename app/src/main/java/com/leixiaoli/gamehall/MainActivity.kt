@@ -89,6 +89,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -164,6 +166,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val mainTvFocusRequester = remember { FocusRequester() }
     val directory = remember { File(context.filesDir, "games/FC").apply { mkdirs() } }
     val games = remember {
         mutableStateListOf<File>().apply {
@@ -556,6 +559,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     if (currentGame == null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wideLayout = maxWidth > maxHeight
+            LaunchedEffect(wideLayout, currentGame) {
+                if (wideLayout && currentGame == null) mainTvFocusRequester.requestFocus()
+            }
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
@@ -568,6 +574,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             var tabFocused by remember(tab) { mutableStateOf(false) }
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
+                                    .then(if (tab == "游戏库") Modifier.focusRequester(mainTvFocusRequester) else Modifier)
                                     .onFocusChanged { tabFocused = it.isFocused }
                                     .background(if (selectedTab == tab) Color(0xFF263B55) else if (tabFocused) Color(0xFF34445D) else Color.Transparent, RoundedCornerShape(14.dp))
                                     .border(if (tabFocused) 1.5.dp else 0.dp, if (tabFocused) Color(0xFF53D8E8) else Color.Transparent, RoundedCornerShape(14.dp))
