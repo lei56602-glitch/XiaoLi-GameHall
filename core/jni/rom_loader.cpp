@@ -618,45 +618,47 @@ static void cb_video(const void* data, unsigned width, unsigned height, size_t p
         s_newFrame.store(true, std::memory_order_release);
     }
 
-    // The normal filters (none/scanline/CRT/dot) are rendered by GLES2.
-    // Only 256x240 source pixels are uploaded; the GPU performs display-size scaling.
+    // All output paths use GLES2 for final display-size scaling. The legacy
+    // XBR/HQX CPU algorithms still produce their original filtered source image,
+    // but no longer run a full-resolution CPU blit for 1080p/4K screens.
     const int filter = s_videoFilter.load(std::memory_order_relaxed);
-    {
+    auto renderGpu = [&](const uint32_t* frame, unsigned fw, unsigned fh,
+                         size_t stride, int gpuFilter) {
         std::lock_guard<std::mutex> lk(s_windowMtx);
-        if (filter <= 3) {
-            video::render(s_window, src, width, height, srcStride, filter,
-                s_videoLayoutMode.load(std::memory_order_relaxed),
-                s_videoZoom.load(std::memory_order_relaxed),
-                s_videoOffsetX.load(std::memory_order_relaxed),
-                s_videoOffsetY.load(std::memory_order_relaxed));
-            return;
-        }
-        if (!s_window) video::render(nullptr, nullptr, 0, 0, 0, filter, 0, 1.0f, 0.0f, 0.0f);
+        video::render(s_window, frame, fw, fh, stride, gpuFilter,
+            s_videoLayoutMode.load(std::memory_order_relaxed),
+            s_videoZoom.load(std::memory_order_relaxed),
+            s_videoOffsetX.load(std::memory_order_relaxed),
+            s_videoOffsetY.load(std::memory_order_relaxed));
+    };
+    if (filter <= 3) {
+        renderGpu(src, width, height, srcStride, filter);
+        return;
     }
     const bool canUpscale = (width <= kNesW && height <= kNesH);
 
     if ((filter == 4 || filter == 7) && canUpscale) {
         // XBR / XBR+dot: 2x edge-preserving upscale (256x240 -> 512x480)
         xbr2xUpscale(src, width, height, srcStride, s_xbrBuffer);
-        blitToSurface(s_xbrBuffer, width * 2, height * 2, width * 2);
+        renderGpu(s_xbrBuffer, width * 2, height * 2, width * 2, filter == 7 ? 3 : 0);
     } else if ((filter == 8 || filter == 9) && canUpscale) {
         // 4xBR / 4xBR+dot: cascade two 2xBR passes (256x240 -> 1024x960)
         xbr4xUpscale(src, width, height, srcStride, s_hq4xBuffer);
-        blitToSurface(s_hq4xBuffer, width * 4, height * 4, width * 4);
+        renderGpu(s_hq4xBuffer, width * 4, height * 4, width * 4, filter == 9 ? 3 : 0);
     } else if (filter == 5 && canUpscale) {
         // HQ2X: use hqx library (Maxim Stepin's reference implementation)
         hq2x_32_rb(src, (uint32_t)(srcStride * sizeof(uint32_t)),
                    s_xbrBuffer, (uint32_t)(width * 2 * sizeof(uint32_t)),
                    (int)width, (int)height);
-        blitToSurface(s_xbrBuffer, width * 2, height * 2, width * 2);
+        renderGpu(s_xbrBuffer, width * 2, height * 2, width * 2, 0);
     } else if ((filter == 6 || filter == 10) && canUpscale) {
         // HQ4X / HQ4X+dot: use hqx library (Maxim Stepin's reference implementation)
         hq4x_32_rb(src, (uint32_t)(srcStride * sizeof(uint32_t)),
                    s_hq4xBuffer, (uint32_t)(width * 4 * sizeof(uint32_t)),
                    (int)width, (int)height);
-        blitToSurface(s_hq4xBuffer, width * 4, height * 4, width * 4);
+        renderGpu(s_hq4xBuffer, width * 4, height * 4, width * 4, filter == 10 ? 3 : 0);
     } else {
-        blitToSurface(src, width, height, srcStride);
+        renderGpu(src, width, height, srcStride, 0);
     }
 }
 
