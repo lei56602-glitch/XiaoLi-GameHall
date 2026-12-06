@@ -101,12 +101,12 @@ object NesGameCatalog {
         return crc.value
     }
 
-    private fun cleanFilename(value: String): String =
+    internal fun cleanFilename(value: String): String =
         value.replace(Regex("(?i)^\\s*(FC|NES)[ _-]*"), "")
             .replace(Regex("^\\s*\\d+\\s*[-_.、)]*\\s*"), "")
             .replace(Regex("[_]+"), " ").trim()
 
-    private fun isUnreadable(value: String): Boolean {
+    internal fun isUnreadable(value: String): Boolean {
         if (value.isBlank()) return true
         if (value.contains('\uFFFD')) return true
         if (value.matches(Regex("^[0-9\\s._-]+$"))) return true
@@ -117,7 +117,7 @@ object NesGameCatalog {
         return letters == 0 || (value.length >= 4 && odd >= 2) || mojibakeCount >= 2
     }
 
-    private fun toChineseTitle(source: String): String {
+    internal fun toChineseTitle(source: String): String {
         val name = source.substringBefore(" (").trim()
         val lower = name.lowercase()
         val known = listOf(
