@@ -367,8 +367,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             url = GAME_DOWNLOAD_URL,
                             gameDirectory = directory,
                             onDownloaded = { file ->
-                                if (games.none { it.absolutePath == file.absolutePath }) games.add(file)
-                                Toast.makeText(context, "下载完成，已加入游戏库：${cleanGameName(file)}", Toast.LENGTH_LONG).show()
+                                val existingIndex = games.indexOfFirst {
+                                    it.absolutePath == file.absolutePath || it.name.equals(file.name, ignoreCase = true)
+                                }
+                                if (existingIndex >= 0) games[existingIndex] = file else games.add(0, file)
+                                gameQuery = ""
+                                selectedTab = "游戏库"
+                                Toast.makeText(context, "下载完成，已加入已导入游戏：${cleanGameName(file)}", Toast.LENGTH_LONG).show()
                             },
                             onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                         )
