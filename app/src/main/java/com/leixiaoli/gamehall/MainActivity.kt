@@ -908,9 +908,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .onFocusChanged { gameCardFocused = it.isFocused }
-                                            .shadow(10.dp, RoundedCornerShape(20.dp))
-                                            .background(Brush.linearGradient(listOf(Color(0xB83B465B), Color(0xA8212939))), RoundedCornerShape(20.dp))
-                                            .border(if (gameCardFocused) 2.dp else 1.dp, if (gameCardFocused) Color(0xFF53D8E8) else Color(0x33D8E5FF), RoundedCornerShape(20.dp))
+                                            .background(Color(0xFF1C1C1E), RoundedCornerShape(20.dp))
+                                            .border(if (gameCardFocused) 3.dp else 1.dp, if (gameCardFocused) Color(0xFF64D2FF) else Color(0xFF38383A), RoundedCornerShape(20.dp))
                                             .clickable { currentGame = game }
                                             .padding(horizontal = 16.dp, vertical = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -919,8 +918,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                             Modifier.size(76.dp)
                                                 .background(
                                                     Brush.linearGradient(
-                                                        if (isTank) listOf(Color(0xFF4C8D69), Color(0xFF243F48))
-                                                        else listOf(Color(0xFFB94B45), Color(0xFF492C55))
+                                                        if (isTank) listOf(Color(0xFF344A42), Color(0xFF202A27))
+                                                        else listOf(Color(0xFF3B3448), Color(0xFF24212D))
                                                     ),
                                                     RoundedCornerShape(13.dp)
                                                 ),
@@ -959,8 +958,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         Button(
                                             onClick = { currentGame = game },
                                             shape = RoundedCornerShape(26.dp),
-                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color(0xFF53E0A5)),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF39D995)),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF), contentColor = Color.White),
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp, vertical = 7.dp),
                                             modifier = Modifier.height(42.dp)
                                         ) { Text("开始", color = Color(0xFF53E0A5), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
@@ -1231,12 +1229,13 @@ private fun GameDownloadPage(
         // Compact source bar: keep the browser visible on short TV screens.
         Row(
             Modifier.fillMaxWidth()
-                .background(Color(0xFF202735), RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(Color(0xFF1C1C1E), RoundedCornerShape(16.dp))
+                .border(1.dp, Color(0xFF38383A), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("下载源", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("下载源", color = Color(0xFFF5F5F7), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1269,8 +1268,9 @@ private fun GameDownloadPage(
         if (sourceManagementExpanded) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Color(0xFF202735), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .background(Color(0xFF1C1C1E), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFF38383A), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -2446,9 +2446,9 @@ private fun GameToolbarButton(label: String, color: Color = Color.White, onClick
         fontSize = 13.sp,
         modifier = Modifier.height(44.dp)
             .onFocusChanged { focused = it.isFocused }
-            .background(if (focused) Color(0xCC25445A) else Color(0x66000000), RoundedCornerShape(9.dp))
-            .border(if (focused) 2.dp else 1.dp,
-                if (focused) Color(0xFF53D8E8) else Color(0x558CA4BF), RoundedCornerShape(9.dp))
+            .background(if (focused) Color(0xFF183B59) else Color(0xE61C1C1E), RoundedCornerShape(12.dp))
+            .border(if (focused) 3.dp else 1.dp,
+                if (focused) Color(0xFF64D2FF) else Color(0xFF48484A), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         maxLines = 1
