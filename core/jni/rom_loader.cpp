@@ -15,6 +15,7 @@
 
 #include "rom_loader.h"
 #include "hqx/hqx.h"
+#include "gles_renderer.h"
 
 #include <libretro.h>
 #include <android/log.h>
@@ -51,6 +52,7 @@ static constexpr int kNesH = 240;
 static bool s_loaded = false;
 static int  s_sampleRate = 0;
 static int  s_region = 0;
+static double s_frameRate = 60.0988;
 static std::string s_systemDir;
 static std::string s_saveDir;
 static std::string s_coreMessage;  // last message from the core (e.g. FDS BIOS missing)
@@ -616,8 +618,21 @@ static void cb_video(const void* data, unsigned width, unsigned height, size_t p
         s_newFrame.store(true, std::memory_order_release);
     }
 
-    // Blit directly to ANativeWindow if a surface is attached (hardware accel)
+    // The normal filters (none/scanline/CRT/dot) are rendered by GLES2.
+    // Only 256x240 source pixels are uploaded; the GPU performs display-size scaling.
     const int filter = s_videoFilter.load(std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lk(s_windowMtx);
+        if (filter <= 3) {
+            video::render(s_window, src, width, height, srcStride, filter,
+                s_videoLayoutMode.load(std::memory_order_relaxed),
+                s_videoZoom.load(std::memory_order_relaxed),
+                s_videoOffsetX.load(std::memory_order_relaxed),
+                s_videoOffsetY.load(std::memory_order_relaxed));
+            return;
+        }
+        if (!s_window) video::render(nullptr, nullptr, 0, 0, 0, filter, 0, 1.0f, 0.0f, 0.0f);
+    }
     const bool canUpscale = (width <= kNesW && height <= kNesH);
 
     if ((filter == 4 || filter == 7) && canUpscale) {
@@ -834,6 +849,7 @@ std::string loadFromFile(const std::string& path, int& regionOut) {
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
     s_sampleRate = (int)av.timing.sample_rate;
+    s_frameRate = av.timing.fps > 1.0 ? av.timing.fps : 60.0988;
     s_region = (av.timing.fps < 55.0) ? 1 : 0;
     regionOut = s_region;
     s_videoW = av.geometry.base_width;
@@ -919,6 +935,7 @@ int readAudio(int16_t* out, int maxFrames) {
 }
 
 int audioSampleRate() { return s_sampleRate; }
+double frameRate() { return s_frameRate; }
 
 void setControllerInput(int port, uint8_t bits) {
     if (port == 0)      s_pad1.store(bits, std::memory_order_relaxed);
