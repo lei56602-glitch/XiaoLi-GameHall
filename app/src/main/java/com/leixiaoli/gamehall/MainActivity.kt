@@ -1076,11 +1076,16 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         if (showGamepadMapping) {
-            val connectedNames = InputDevice.getDeviceIds().mapNotNull { id ->
-                InputDevice.getDevice(id)?.let { device ->
-                    val sources = device.sources
-                    if ((sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                        (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) device.name else null
+            val connectedNames = buildList<String> {
+                InputDevice.getDeviceIds().forEach { id ->
+                    val device = InputDevice.getDevice(id)
+                    if (device != null) {
+                        val sources = device.sources
+                        val isController =
+                            (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                            (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                        if (isController) add(device.name)
+                    }
                 }
             }.distinct()
             AlertDialog(
