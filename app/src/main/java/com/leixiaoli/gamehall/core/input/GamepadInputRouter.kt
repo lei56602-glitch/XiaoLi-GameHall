@@ -20,7 +20,7 @@ object GamepadInputRouter {
             (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
             (deviceSources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (deviceSources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
-            event.isGamepadButton
+            KeyEvent.isGamepadButton(event.keyCode)
         if (!controllerSource) return false
         return keyListener?.invoke(event.keyCode, event.action == KeyEvent.ACTION_DOWN) ?: false
     }
