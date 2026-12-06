@@ -23,8 +23,10 @@ object GamePlatformDetector {
         fileName.substringAfterLast('/').substringBeforeLast('.', fileName).lowercase() in
             setOf("pgm", "neogeo", "qsound", "cps2", "cps3", "ym2610", "ym2203", "ym2608")
 
-    fun isArcadeRomSet(file: File): Boolean {
-        if (isKnownArcadeBios(file.name)) return false
+    fun isArcadeRomSet(file: File): Boolean =
+        !isKnownArcadeBios(file.name) && isValidZipArchive(file)
+
+    fun isValidZipArchive(file: File): Boolean {
         if (!file.isFile || file.length() < 22L || file.length() > 1024L * 1024L * 1024L) return false
         return runCatching {
             ZipFile(file).use { zip ->
@@ -36,7 +38,7 @@ object GamePlatformDetector {
                     count++
                     if (count > 10000) return@use false
                     if (!entry.isDirectory && entry.size != 0L) {
-                        if (entry.name.startsWith("/") || entry.name.split('/').any { it == ".." }) return@use false
+                        if (entry.name.startsWith("/") || entry.name.split('/', '\\\\').any { it == ".." }) return@use false
                         payload = true
                     }
                 }
