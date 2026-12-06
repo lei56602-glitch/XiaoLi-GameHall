@@ -72,9 +72,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
@@ -140,12 +142,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFF2878E8),
-                surface = Color(0xFF1C2330),
-                background = Color(0xFF10131B),
-                onSurface = Color.White
-            )) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF0A84FF),
+                    secondary = Color(0xFF64D2FF),
+                    surface = Color(0xFF1C1C1E),
+                    surfaceVariant = Color(0xFF2C2C2E),
+                    background = Color(0xFF000000),
+                    onSurface = Color(0xFFF5F5F7),
+                    outline = Color(0xFF48484A),
+                    error = Color(0xFFFF453A)
+                ),
+                shapes = Shapes(
+                    small = RoundedCornerShape(11.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(22.dp)
+                )
+            ) {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF10131B)) {
                     GameHallApp(
                         onGameModeChanged = { playing ->
@@ -716,7 +729,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 
     if (currentGame == null) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val wideLayout = maxWidth > maxHeight
             LaunchedEffect(wideLayout, currentGame) {
                 if (wideLayout && currentGame == null) mainTvFocusRequester.requestFocus()
@@ -1207,6 +1220,13 @@ private fun GameDownloadPage(
 
     var sourceManagementExpanded by remember { mutableStateOf(false) }
     var webViewFocused by remember { mutableStateOf(false) }
+    var browserReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Let the destination and its controls draw before constructing Chromium's WebView.
+        withFrameNanos { }
+        withFrameNanos { }
+        browserReady = true
+    }
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1342,71 +1362,86 @@ private fun GameDownloadPage(
             }
         }
 
-        AndroidView(
-            modifier = Modifier.weight(1f, fill = true).fillMaxWidth()
-                .background(Color(0xFF202735), RoundedCornerShape(12.dp))
-                .border(
-                    width = if (webViewFocused) 2.dp else 1.dp,
-                    color = if (webViewFocused) Color(0xFF53D8E8) else Color(0xFF34445A),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                .focusable()
-                .onFocusChanged { webViewFocused = it.isFocused },
-            factory = { viewContext ->
-                WebView(viewContext).apply {
-                    setBackgroundColor(android.graphics.Color.rgb(32, 39, 53))
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.databaseEnabled = true
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    settings.textZoom = 100
-                    settings.defaultFontSize = 16
-                    settings.minimumFontSize = 12
-                    settings.setSupportZoom(true)
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    settings.javaScriptCanOpenWindowsAutomatically = true
-                    settings.setSupportMultipleWindows(false)
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, pageUrl: String?) {
-                            super.onPageFinished(view, pageUrl)
-                            view.requestLayout()
+        if (browserReady) {
+            AndroidView(
+                modifier = Modifier.weight(1f, fill = true).fillMaxWidth()
+                    .background(Color(0xFF1C1C1E), RoundedCornerShape(18.dp))
+                    .border(
+                        width = if (webViewFocused) 3.dp else 1.dp,
+                        color = if (webViewFocused) Color(0xFF64D2FF) else Color(0xFF48484A),
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    .focusable()
+                    .onFocusChanged { webViewFocused = it.isFocused },
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        setBackgroundColor(android.graphics.Color.rgb(28, 28, 30))
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.textZoom = 100
+                        settings.defaultFontSize = 16
+                        settings.minimumFontSize = 12
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false)
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        webViewClient = WebViewClient()
+                        webChromeClient = WebChromeClient()
+                        setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                            if (activeDownloadId != null) {
+                                onMessage("已有下载任务正在进行")
+                            } else {
+                                runCatching {
+                                    val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                                        .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                                    val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                        .setTitle(fileName)
+                                        .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
+                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                        .setAllowedOverMetered(true)
+                                        .setAllowedOverRoaming(false)
+                                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                                    if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                    CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
+                                    val id = manager.enqueue(request)
+                                    activeDownloadId = id
+                                    onDownloadStarted(id)
+                                }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
+                            }
                         }
+                        tag = activeUrl
+                        loadUrl(activeUrl)
                     }
-                    webChromeClient = WebChromeClient()
-                    setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                        if (activeDownloadId != null) {
-                            onMessage("已有下载任务正在进行")
-                        } else {
-                            runCatching {
-                                val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                                    .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                                val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                                    .setTitle(fileName)
-                                    .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
-                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    .setAllowedOverMetered(true)
-                                    .setAllowedOverRoaming(false)
-                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
-                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                                CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
-                                val id = manager.enqueue(request)
-                                activeDownloadId = id
-                                onDownloadStarted(id)
-                            }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
-                        }
+                },
+                update = { webView ->
+                    // A source change should trigger one navigation, not a duplicate load on recomposition.
+                    if (webView.tag != activeUrl) {
+                        webView.tag = activeUrl
+                        webView.loadUrl(activeUrl)
                     }
-                    loadUrl(activeUrl)
                 }
-            },
-            update = { webView ->
-                if (webView.url != activeUrl) webView.loadUrl(activeUrl)
+            )
+        } else {
+            Box(
+                Modifier.weight(1f, fill = true).fillMaxWidth()
+                    .background(Color(0xFF1C1C1E), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0xFF48484A), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("正在准备下载页面", color = Color(0xFFF5F5F7), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("下载源和页面控件已就绪", color = Color(0xFF98989D), fontSize = 12.sp)
+                }
             }
-        )
+        }
     }
 }
 
@@ -1910,16 +1945,30 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         } else {
             var triangleFocused by remember { mutableStateOf(false) }
             Box(
-                Modifier.align(Alignment.TopEnd).padding(8.dp).size(46.dp)
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
                     .focusRequester(toolbarFocusRequester)
                     .onFocusChanged { triangleFocused = it.isFocused }
-                    .background(Color(0xCC182333), RoundedCornerShape(13.dp))
-                    .border(if (triangleFocused) 2.dp else 1.dp,
-                        if (triangleFocused) Color(0xFF53D8E8) else Color(0x668CA4BF), RoundedCornerShape(13.dp))
+                    .background(
+                        if (triangleFocused) Color(0xFF183B59) else Color(0xE61C1C1E),
+                        RoundedCornerShape(15.dp)
+                    )
+                    .border(
+                        if (triangleFocused) 3.dp else 1.dp,
+                        if (triangleFocused) Color(0xFF64D2FF) else Color(0xFF48484A),
+                        RoundedCornerShape(15.dp)
+                    )
                     .clickable { toolbarExpanded = true },
                 contentAlignment = Alignment.Center
             ) {
-                Text("◢", color = Color(0xFFBDEBFF), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Canvas(Modifier.size(21.dp)) {
+                    val stroke = 2.4.dp.toPx()
+                    drawLine(Color(0xFFF5F5F7), Offset(size.width * 0.18f, size.height * 0.28f),
+                        Offset(size.width * 0.82f, size.height * 0.28f), stroke, cap = StrokeCap.Round)
+                    drawLine(Color(0xFFF5F5F7), Offset(size.width * 0.18f, size.height * 0.50f),
+                        Offset(size.width * 0.82f, size.height * 0.50f), stroke, cap = StrokeCap.Round)
+                    drawLine(Color(0xFFF5F5F7), Offset(size.width * 0.18f, size.height * 0.72f),
+                        Offset(size.width * 0.62f, size.height * 0.72f), stroke, cap = StrokeCap.Round)
+                }
             }
         }
         if (showPauseMenu) {
