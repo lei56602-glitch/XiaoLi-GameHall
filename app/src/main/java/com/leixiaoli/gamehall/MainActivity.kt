@@ -985,6 +985,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var showGamepadMapping by remember { mutableStateOf(false) }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
     var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
+    var selectedGamepadDescriptor by remember { mutableStateOf("default") }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
@@ -1015,7 +1016,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     }
     fun controllerProfileId(device: InputDevice?): String =
         device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
-    fun mappedGamepadKey(target: String, descriptor: String = "default"): Int {
+    fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
         val gameOverride = if (descriptor == "default") Int.MIN_VALUE else gamepadOverridePrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
         if (gameOverride != Int.MIN_VALUE) return gameOverride
         val deviceDefault = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
@@ -1131,6 +1132,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         GamepadInputRouter.keyListener = null
         GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
             val descriptor = controllerProfileId(device)
+            selectedGamepadDescriptor = descriptor
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
@@ -1160,6 +1162,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         GamepadInputRouter.axisListener = null
         GamepadInputRouter.deviceAxisListener = { device, rawX, rawY ->
             val descriptor = controllerProfileId(device)
+            selectedGamepadDescriptor = descriptor
             val x = rawX.coerceIn(-1f, 1f)
             val y = rawY.coerceIn(-1f, 1f)
             val learningTarget = learningGamepadAxisTarget
