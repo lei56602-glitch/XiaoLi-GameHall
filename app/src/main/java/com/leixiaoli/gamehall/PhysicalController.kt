@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.sp
 
 /** Raised, tactile cross-shaped directional pad for the physical-button mode. */
 @Composable
-fun PhysicalDpad(modifier: Modifier = Modifier, opacity: Float = 0.9f, onDirection: (String, Boolean) -> Unit) {
-    Box(modifier.size(164.dp), contentAlignment = Alignment.Center) {
+fun PhysicalDpad(modifier: Modifier = Modifier, opacity: Float = 0.9f, scale: Float = 1f, onDirection: (String, Boolean) -> Unit) {
+    Box(modifier.size(164.dp).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(60.dp).shadow(12.dp, CircleShape)
                 .background(Color(0xFF101722).copy(alpha = opacity), CircleShape)
@@ -110,6 +110,7 @@ fun PhysicalActionButton(
     color: Color,
     opacity: Float = 0.9f,
     tap: Boolean = false,
+    scale: Float = 1f,
     onPress: (Boolean) -> Unit
 ) {
     var pressed by remember(label) { mutableStateOf(false) }
@@ -124,7 +125,7 @@ fun PhysicalActionButton(
         }
     }
     Box(
-        Modifier.size(68.dp).graphicsLayer {
+        Modifier.size(68.dp * scale).graphicsLayer {
             translationY = if (pressed) 4.dp.toPx() else 0f
             scaleX = if (pressed) 0.94f else 1f
             scaleY = if (pressed) 0.94f else 1f
