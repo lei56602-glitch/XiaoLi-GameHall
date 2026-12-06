@@ -49,9 +49,20 @@ object NesGameCatalog {
             }
         }
         val crcText = "%08x".format(crc.value)
+        val database = loadDatabase(context)
+        // No-Intro DAT entries commonly hash the cartridge payload without the 16-byte iNES header.
+        // Also test the trainer-stripped payload used by ROMs carrying the iNES trainer flag.
+        val header = runCatching { file.inputStream().use { it.readNBytes(16) } }.getOrDefault(ByteArray(0))
+        val payloadCrc = if (header.size >= 16 && header[0] == 0x4E.toByte() && header[1] == 0x45.toByte() &&
+            header[2] == 0x53.toByte() && header[3] == 0x1A.toByte()) {
+            "%08x".format(crc(file, 16))
+        } else null
+        val trainerPayloadCrc = if (payloadCrc != null && (header[6].toInt() and 0x04) != 0) {
+            "%08x".format(crc(file, 528))
+        } else null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val custom = prefs.getString("name_$crcText", null)?.trim().orEmpty()
-        val databaseName = loadDatabase(context)[crcText]
+        val databaseName = database[crcText] ?: payloadCrc?.let(database::get) ?: trainerPayloadCrc?.let(database::get)
         val detected = databaseName?.let(::toChineseTitle)
         val fallback = cleanFilename(file.nameWithoutExtension)
         val safeFallback = if (isUnreadable(fallback)) "未识别游戏" else fallback
@@ -71,9 +82,15 @@ object NesGameCatalog {
     fun sameRom(first: File, second: File): Boolean =
         runCatching { crc(first) == crc(second) }.getOrDefault(false)
 
-    private fun crc(file: File): Long {
+    private fun crc(file: File, skipBytes: Int = 0): Long {
         val crc = CRC32()
         file.inputStream().buffered().use { input ->
+            var remaining = skipBytes
+            while (remaining > 0) {
+                val skipped = input.skip(remaining.toLong()).toInt()
+                if (skipped <= 0) break
+                remaining -= skipped
+            }
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val count = input.read(buffer)
