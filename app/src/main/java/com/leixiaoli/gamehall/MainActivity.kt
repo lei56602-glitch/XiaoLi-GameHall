@@ -355,31 +355,28 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             }
 
             val localText = record.third.first
-            if (localText.isNullOrBlank()) {
-                delay(1000)
-                continue
-            }
 
-            // SUCCESSFUL 也不代表文件 URI 已立即可读；读取失败就继续轮询，直到读到完整 ROM。
+            // SUCCESSFUL 也不代表文件已立即可读；优先直接按任务 ID 取文件，
+            // 即使系统没有返回 COLUMN_LOCAL_URI，也先尝试这一条路径。
             val importResult = runCatching {
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val temp = File.createTempFile("incoming_", ".download", directory)
                     try {
-                        val localUri = Uri.parse(localText)
-                        // 优先通过 DownloadManager 的任务 ID 直接读取已完成文件。
                         // 某些 Android 系统返回的 COLUMN_LOCAL_URI 不允许应用直接打开，
-                        // 因此 URI 读取只作为备用路径，避免“下载成功但无法入库”。
+                        // 因此优先使用 DownloadManager.openDownloadedFile，URI 仅作备用。
                         val copiedFromTask = runCatching {
                             downloadManager.openDownloadedFile(id).use { descriptor ->
                                 FileInputStream(descriptor.fileDescriptor).use { input ->
                                     temp.outputStream().use { output -> input.copyTo(output) }
                                 }
                             }
-                        }.isSuccess
+                        }.isSuccess && temp.length() >= 16L
                         if (!copiedFromTask) {
                             temp.delete()
-                            context.contentResolver.openInputStream(localUri)?.use { input ->
+                            val uriText = localText?.takeIf { it.isNotBlank() }
+                                ?: error("下载文件暂时不可读取")
+                            context.contentResolver.openInputStream(Uri.parse(uriText))?.use { input ->
                                 temp.outputStream().use { output -> input.copyTo(output) }
                             } ?: error("下载文件暂时不可读取")
                         }
