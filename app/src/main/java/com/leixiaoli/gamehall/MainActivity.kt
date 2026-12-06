@@ -325,7 +325,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 temporary.delete()
                             }
                             temporary = null
-                            val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
+                            val duplicate = games.firstOrNull { it.absolutePath != target.absolutePath && runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
                             if (duplicate != null) {
                                 target.delete()
                                 gameQuery = ""
@@ -405,7 +405,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     val target = uniqueFile(directory, normalizedNesFileName(name))
                     if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
                     temp = null
-                    val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
+                    val duplicate = games.firstOrNull { it.absolutePath != target.absolutePath && runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
                     if (duplicate != null) {
                         target.delete()
                         gameQuery = ""
