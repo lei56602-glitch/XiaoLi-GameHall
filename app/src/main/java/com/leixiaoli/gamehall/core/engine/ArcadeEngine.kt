@@ -1,0 +1,122 @@
+package com.leixiaoli.gamehall.core.engine
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.view.Surface
+import com.leixiaoli.gamehall.core.jni.ArcadeNative
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/**
+ * MAME 2016 session. It is deliberately separate from NesEngine so the
+ * existing FCEUmm runtime and its timing/input path remain untouched.
+ */
+class ArcadeEngine(private val context: Context) {
+    private val running = AtomicBoolean(false)
+    private val padBits = AtomicInteger(0)
+    private val turboMask = AtomicInteger(0)
+    private var thread: Thread? = null
+    private var audioTrack: AudioTrack? = null
+    private val audioBuffer = ShortArray(8192)
+
+    @Volatile private var paused = false
+    @Volatile private var loaded = false
+    @Volatile private var turboPeriodFrames = 6
+    @Volatile private var fastForward = false
+
+    fun ensureLoaded(): Boolean = ArcadeNative.ensureLoaded()
+
+    fun loadRom(rom: File, systemDir: String, saveDir: String, onFrame: () -> Unit): Boolean {
+        if (!ensureLoaded() || !rom.isFile || !rom.extension.equals("zip", true)) return false
+        unload()
+        val core = File(context.applicationInfo.nativeLibraryDir, "libmame2016_libretro_android.so")
+        if (!core.isFile || core.length() < 1024L * 1024L) return false
+        if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) return false
+        loaded = true
+        paused = false
+        padBits.set(0)
+        turboMask.set(0)
+        startAudio(ArcadeNative.audioSampleRate().takeIf { it in 8000..192000 } ?: 48000)
+        running.set(true)
+        thread = thread(name = "mame2016-loop", isDaemon = true) {
+            var frameCounter = 0L
+            while (running.get()) {
+                if (paused) {
+                    Thread.sleep(16)
+                    continue
+                }
+                val start = System.nanoTime()
+                val raw = padBits.get()
+                val mask = turboMask.get()
+                val period = turboPeriodFrames.coerceAtLeast(2)
+                val framePad = if (mask != 0 && frameCounter % period >= period / 2) raw and mask.inv() else raw
+                ArcadeNative.setPad1(framePad)
+                ArcadeNative.runFrame()
+                frameCounter++
+                val count = ArcadeNative.readAudio(audioBuffer)
+                if (count > 0) audioTrack?.write(audioBuffer, 0, count * 2, AudioTrack.WRITE_NON_BLOCKING)
+                onFrame()
+                val target = if (fastForward) 1_000_000L else 1_000_000_000L / 60
+                val remaining = target - (System.nanoTime() - start)
+                if (remaining > 0) Thread.sleep(remaining / 1_000_000L, (remaining % 1_000_000L).toInt())
+            }
+        }
+        return true
+    }
+
+    private fun startAudio(rate: Int) {
+        stopAudio()
+        runCatching {
+            val size = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+                .coerceAtLeast(4096)
+            audioTrack = AudioTrack(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
+                size, AudioTrack.MODE_STREAM, AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+            ).also { it.play() }
+        }
+    }
+
+    private fun stopAudio() {
+        audioTrack?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        audioTrack = null
+    }
+
+    fun setSurface(surface: Surface?) { if (loaded) ArcadeNative.setSurface(surface) }
+    fun setPad1(bits: Int) { padBits.set(bits) }
+    fun setTurboMask(mask: Int) { turboMask.set(mask and 0x03) }
+    fun setTurboRate(hz: Int) { turboPeriodFrames = (60 / hz.coerceIn(5, 30)).coerceAtLeast(2) }
+    fun setPaused(value: Boolean) { paused = value }
+    fun setFastForward(value: Boolean) { fastForward = value }
+    fun reset() { if (loaded) ArcadeNative.reset() }
+    fun videoWidth(): Int = if (loaded) ArcadeNative.videoWidth() else 640
+    fun videoHeight(): Int = if (loaded) ArcadeNative.videoHeight() else 480
+    fun lastError(): String = ArcadeNative.lastError()
+
+    fun saveState(slot: Int, destination: File): Boolean {
+        if (!loaded) return false
+        destination.parentFile?.mkdirs()
+        return ArcadeNative.saveState(destination.absolutePath)
+    }
+
+    fun loadState(slot: Int, source: File): Boolean = loaded && source.isFile && ArcadeNative.loadState(source.absolutePath)
+
+    fun unload() {
+        padBits.set(0)
+        turboMask.set(0)
+        paused = false
+        if (running.getAndSet(false)) {
+            thread?.let { it.interrupt(); runCatching { it.join(500) } }
+            thread = null
+        }
+        stopAudio()
+        if (loaded) ArcadeNative.unload()
+        loaded = false
+    }
+}
