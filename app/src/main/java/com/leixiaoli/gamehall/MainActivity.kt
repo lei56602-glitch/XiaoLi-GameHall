@@ -80,10 +80,12 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -169,6 +171,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
     var gameQuery by remember { mutableStateOf("") }
+    var importingGames by remember { mutableStateOf(false) }
+    val importScope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("游戏库") }
     val gameIdentityMap = remember { mutableStateMapOf<String, NesGameIdentity>() }
     var renameGameFile by remember { mutableStateOf<File?>(null) }
@@ -410,50 +414,83 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            var imported = 0
-            var skipped = 0
-            val failures = mutableListOf<String>()
-            uris.forEach { uri ->
-                var createdFile: File? = null
+        if (uris.isNotEmpty() && !importingGames) {
+            importingGames = true
+            Toast.makeText(context, "正在导入游戏并识别内容…", Toast.LENGTH_SHORT).show()
+            val existingGames = games.toList()
+            val knownIdentities = gameIdentityMap.toMap()
+            importScope.launch {
                 try {
-                    val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
-                    if (!name.endsWith(".nes", true)) {
-                        skipped++
-                        failures.add("$name：格式不支持")
-                    } else {
-                        val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }.trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                        val target = uniqueFile(directory, safeName)
-                        createdFile = target
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            target.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("无法读取文件")
-                        val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                        if (!valid) {
-                            target.delete()
-                            createdFile = null
-                            skipped++
-                            failures.add("$name：文件头无效")
-                        } else {
-                            val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
-                            if (duplicate != null) {
-                                target.delete()
-                                createdFile = null
+                    val result = withContext(Dispatchers.IO) {
+                        val knownCrcs = mutableSetOf<String>()
+                        existingGames.forEach { existing ->
+                            val crc = knownIdentities[existing.absolutePath]?.crc32
+                                ?: runCatching { NesGameCatalog.identify(context, existing).crc32 }.getOrNull()
+                            if (crc != null) knownCrcs.add(crc)
+                        }
+                        val importedFiles = mutableListOf<Pair<File, NesGameIdentity>>()
+                        var skipped = 0
+                        val failures = mutableListOf<String>()
+                        uris.forEach { uri ->
+                            var createdFile: File? = null
+                            try {
+                                val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
+                                if (!name.endsWith(".nes", true)) {
+                                    skipped++
+                                    failures.add("$name：格式不支持")
+                                } else {
+                                    val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }
+                                        .trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                                    val target = uniqueFile(directory, safeName)
+                                    createdFile = target
+                                    context.contentResolver.openInputStream(uri)?.use { input ->
+                                        target.outputStream().use { output -> input.copyTo(output) }
+                                    } ?: error("无法读取文件")
+                                    val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
+                                    if (!valid) {
+                                        target.delete()
+                                        createdFile = null
+                                        skipped++
+                                        failures.add("$name：文件头无效")
+                                    } else {
+                                        val identity = NesGameCatalog.identify(context, target)
+                                        if (identity.crc32 in knownCrcs) {
+                                            target.delete()
+                                            createdFile = null
+                                            skipped++
+                                            failures.add("$name：与已导入游戏内容相同，已跳过重复文件")
+                                        } else {
+                                            knownCrcs.add(identity.crc32)
+                                            importedFiles.add(target to identity)
+                                        }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                createdFile?.delete()
                                 skipped++
-                                failures.add("$name：与已导入游戏内容相同，已跳过重复文件")
-                            } else {
-                                games.add(target)
-                                imported++
+                                failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
                             }
                         }
+                        Triple(importedFiles, skipped, failures)
+                    }
+                    result.first.forEach { (file, identity) ->
+                        games.add(file)
+                        gameIdentityMap[file.absolutePath] = identity
+                    }
+                    val imported = result.first.size
+                    val skipped = result.second
+                    Toast.makeText(context, "导入完成：成功 $imported 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
+                    if (result.third.isNotEmpty()) {
+                        Toast.makeText(context, result.third.take(3).joinToString("；"), Toast.LENGTH_LONG).show()
                     }
                 } catch (e: Exception) {
-                    createdFile?.delete()
-                    skipped++
-                    failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
+                    Toast.makeText(context, e.localizedMessage ?: "导入过程异常中断", Toast.LENGTH_LONG).show()
+                } finally {
+                    importingGames = false
                 }
             }
-            Toast.makeText(context, "导入完成：成功 $imported 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
+        } else if (importingGames) {
+            Toast.makeText(context, "正在导入，请稍候", Toast.LENGTH_SHORT).show()
         }
     }
 
