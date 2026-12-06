@@ -71,7 +71,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
@@ -773,7 +772,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             ) {
                                 TabIcon(tab, selectedTab == tab)
                                 Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
-                                    fontSize = if (largeScreen) 14.sp else 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
+                                    fontSize = 14.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
                     }
@@ -2462,7 +2461,7 @@ private fun PremiumTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = TextButtonDefaults.ContentPadding,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
