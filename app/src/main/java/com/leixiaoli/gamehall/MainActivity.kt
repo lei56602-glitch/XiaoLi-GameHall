@@ -398,11 +398,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         if (temp.length() < 16L) error("下载文件尚未完整写入")
                         val isNes = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                        val isArcade = GamePlatformDetector.isArcadeRomSet(temp)
-                        if (!isNes && !isArcade) throw InvalidDownloadedRomException("下载内容不是有效的 NES ROM 或街机 ZIP ROMset")
+                        val isArcade = GamePlatformDetector.isValidZipArchive(temp)
                         val suggestedName = record.third.second
                             ?: ((if (isArcade) "ARCADE_" else "FC_") + System.currentTimeMillis() + if (isArcade) ".zip" else ".nes")
-                        val target = uniqueFile(directory, normalizedGameFileName(suggestedName, isArcade))
+                        val isBios = GamePlatformDetector.isKnownArcadeBios(suggestedName)
+                        if ((!isNes && !isArcade) || (isBios && !GamePlatformDetector.isValidZipArchive(temp))) {
+                            throw InvalidDownloadedRomException("下载内容不是有效的 NES ROM、街机 ROMset 或 BIOS ZIP")
+                        }
+                        val target = uniqueFile(directory, normalizedGameFileName(suggestedName, isArcade || isBios))
                         if (!temp.renameTo(target)) {
                             temp.copyTo(target, overwrite = false)
                         }
@@ -428,11 +431,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 continue
             }
 
-            val duplicate = games.firstOrNull {
+            val isBiosFile = GamePlatformDetector.isKnownArcadeBios(target.name)
+            val duplicate = if (isBiosFile) null else games.firstOrNull {
                 it.absolutePath != target.absolutePath &&
                     runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false)
             }
-            if (duplicate != null) {
+            if (isBiosFile) {
+                Toast.makeText(context, "街机 BIOS 已安装：${target.name}", Toast.LENGTH_LONG).show()
+            } else if (duplicate != null) {
                 target.delete()
                 gameQuery = ""
                 selectedTab = "游戏库"
