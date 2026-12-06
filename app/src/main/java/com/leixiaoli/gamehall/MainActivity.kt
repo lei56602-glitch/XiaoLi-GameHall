@@ -113,7 +113,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.GameEngineFacade
-import androidx.compose.ui.focus.focusGroup
+import androidx.compose.foundation.focusGroup
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicInteger
