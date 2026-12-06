@@ -88,7 +88,7 @@ fun GameCover(context: Context, identity: NesGameIdentity?, title: String) {
             if (!cached.exists() || cached.length() == 0L) {
                 cached.delete()
                 val encoded = java.net.URLEncoder.encode(coverFileName, "UTF-8").replace("+", "%20")
-                val url = "https://thumbnails.libretro.com/Nintendo%20-%20Nintendo%20Entertainment%20System/Named_Boxarts/$encoded"
+                val url = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/$encoded"
                 runCatching {
                     val connection = URL(url).openConnection() as HttpURLConnection
                     try {
