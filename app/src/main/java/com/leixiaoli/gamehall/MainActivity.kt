@@ -609,6 +609,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var showControlSettings by remember { mutableStateOf(false) }
     var showGamepadMapping by remember { mutableStateOf(false) }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
@@ -767,10 +768,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             val x = rawX.coerceIn(-1f, 1f)
             val y = rawY.coerceIn(-1f, 1f)
             axisKeys.forEach { pressed[it] = false }
-            if (x < -0.55f) pressed["AXIS_LEFT"] = true
-            if (x > 0.55f) pressed["AXIS_RIGHT"] = true
-            if (y < -0.55f) pressed["AXIS_UP"] = true
-            if (y > 0.55f) pressed["AXIS_DOWN"] = true
+            if (x < -gamepadDeadzone) pressed["AXIS_LEFT"] = true
+            if (x > gamepadDeadzone) pressed["AXIS_RIGHT"] = true
+            if (y < -gamepadDeadzone) pressed["AXIS_UP"] = true
+            if (y > gamepadDeadzone) pressed["AXIS_DOWN"] = true
             update("AXIS_REFRESH", false, 0)
             true
         }
@@ -1113,7 +1114,16 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             Text("正在等待输入：${learningGamepadTarget}。按下实体手柄按键即可完成。", color = Color(0xFF16834A), fontSize = 12.sp)
                             TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
                         }
-                        Text("左摇杆自动控制方向；十字键也可直接控制方向。方向摇杆死区为 0.55，防止轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
+                        Text("摇杆灵敏度 / 死区：" + (gamepadDeadzone * 100).toInt() + "%", fontSize = 12.sp)
+                        Slider(
+                            value = gamepadDeadzone,
+                            onValueChange = {
+                                gamepadDeadzone = it
+                                gamepadPrefs.edit().putFloat("deadzone", it).apply()
+                            },
+                            valueRange = 0.15f..0.85f
+                        )
+                        Text("左摇杆和摇杆帽控制方向；十字键也可直接控制方向。死区可调，避免轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
                         TextButton(onClick = {
                             gamepadPrefs.edit()
                                 .putInt("key_A", KeyEvent.KEYCODE_BUTTON_A)
