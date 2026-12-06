@@ -1644,6 +1644,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     }
     var editMode by remember { mutableStateOf(false) }
     val cheatEntries = remember { mutableStateListOf<CheatEntry>() }
+    var cheatApplyToken by remember { mutableStateOf(0) }
     var cheatDraftName by remember { mutableStateOf("") }
     var cheatDraftCode by remember { mutableStateOf("") }
     var cheatDraftSource by remember { mutableStateOf("") }
@@ -1894,10 +1895,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     cheatEntries.add(CheatEntry("作弊码 " + (index + 1), code, enabled == null || enabled.contains(index.toString())))
                 }
             }
-
+            cheatApplyToken++
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
     }
-    LaunchedEffect(game.absolutePath, loaded, gameRomCrc32) {
+    LaunchedEffect(game.absolutePath, loaded, gameRomCrc32, cheatApplyToken) {
         if (!loaded || gameRomCrc32.isNullOrBlank() || isArcadeGame) return@LaunchedEffect
         engine.resetCheats()
         cheatEntries.forEachIndexed { index, entry ->
@@ -2285,13 +2286,21 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text("画面显示模式", fontWeight = FontWeight.SemiBold)
-                        listOf("4:3 居中（完整画面）", "全屏拉伸（不留黑边）", "全屏铺满（保持比例，裁切边缘）").forEachIndexed { index, label ->
+                        listOf("4:3 完整显示（推荐）", "全屏拉伸（会改变比例）", "保持比例铺满（会裁切边缘）").forEachIndexed { index, label ->
                             PremiumTextButton(onClick = {
                                 videoLayoutMode = index
                                 controlPrefs.edit().putInt(layoutPrefix + "_video_mode", index).apply()
                                 applyVideoLayout()
                             }) { Text((if (videoLayoutMode == index) "● " else "○ ") + label) }
                         }
+                        VideoLayoutPreview(
+                            mode = videoLayoutMode,
+                            zoom = videoZoom,
+                            offsetX = videoOffsetX,
+                            offsetY = videoOffsetY,
+                            viewportAspect = context.resources.displayMetrics.widthPixels.toFloat() /
+                                context.resources.displayMetrics.heightPixels.coerceAtLeast(1).toFloat()
+                        )
                         Text("画面缩放：" + (videoZoom * 100).toInt() + "%")
                         PremiumSlider(value = videoZoom, onValueChange = {
                             videoZoom = it
@@ -2323,7 +2332,13 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 .apply()
                             applyVideoLayout()
                         }) { Text("恢复默认画面布局") }
-                        Text("提示：全屏铺满会裁掉画面边缘；全屏拉伸会改变原始比例。", fontSize = 11.sp, color = Color(0xFF7B8798))
+                        Text(
+                            if (videoLayoutMode == 2) "注意：铺满会裁掉上下或左右边缘，可能切掉底部生命数、分数和状态信息。建议优先使用 4:3 完整显示。"
+                            else if (videoLayoutMode == 1) "拉伸会改变原始 4:3 比例，人物和物体可能变宽或变高。"
+                            else "当前模式完整保留游戏画面；电视两侧或上下可能出现留边。",
+                            fontSize = 11.sp,
+                            color = Color(0xFFAEAEB2)
+                        )
                     }
                 },
                 confirmButton = { PremiumTextButton(onClick = { showVideoLayoutSettings = false }) { Text("完成") } }
@@ -2342,7 +2357,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         Text("Game Genie：6/8 位，字符集 APZLGITYEOXUKSVN", fontSize = 11.sp)
                         Text("Pro Action Replay：8 位十六进制，例如 12345678", fontSize = 11.sp)
                         Text("RAM：AAAA:VV；比较值：AAAA?CC:VV（十六进制）", fontSize = 11.sp)
-                        Text("当前 ROM 文件 CRC32（含文件头）：$gameRomCrc32", fontSize = 11.sp, color = Color(0xFF64D2FF))
+                        Text("当前 ROM 文件 CRC32（含文件头）：" + (gameRomCrc32 ?: "正在计算…"), fontSize = 11.sp, color = Color(0xFF64D2FF))
                         Text("格式判断依据是 FCEUmm 的 retro_cheat_set / FCEUI_DecodePAR 解析规则。核心接口不返回游戏效果确认；格式通过不等于实际生效。", fontSize = 11.sp, color = Color(0xFFAEAEB2))
                         OutlinedTextField(
                             value = cheatDraftName,
@@ -2468,6 +2483,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 it.romCrc32.equals(gameRomCrc32, true) &&
                                 cheatFormatError(it.code) == null
                         }.forEachIndexed { index, entry -> engine.setCheat(index, true, entry.code) }
+                        cheatApplyToken++
                         val json = JSONArray()
                         cheatEntries.forEach { entry ->
                             json.put(JSONObject()
@@ -2492,6 +2508,80 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         }
+    }
+}
+
+@Composable
+private fun VideoLayoutPreview(
+    mode: Int,
+    zoom: Float,
+    offsetX: Float,
+    offsetY: Float,
+    viewportAspect: Float
+) {
+    val aspect = viewportAspect.coerceIn(0.8f, 2.5f)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(116.dp)) {
+            val frameW = minOf(size.width, size.height * aspect)
+            val frameH = frameW / aspect
+            val frameX = (size.width - frameW) / 2f
+            val frameY = (size.height - frameH) / 2f
+            val targetAspect = 4f / 3f
+            var imageW = frameW
+            var imageH = frameH
+            if (mode != 1) {
+                if (mode == 2) {
+                    if (aspect > targetAspect) imageH = imageW / targetAspect
+                    else imageW = imageH * targetAspect
+                } else {
+                    if (aspect > targetAspect) imageW = imageH * targetAspect
+                    else imageH = imageW / targetAspect
+                }
+            }
+            imageW *= zoom
+            imageH *= zoom
+            val imageX = frameX + (frameW - imageW) / 2f + offsetX * frameW
+            val imageY = frameY + (frameH - imageH) / 2f + offsetY * frameH
+            drawRoundRect(
+                Color(0xFF090A0C),
+                Offset(frameX, frameY),
+                androidx.compose.ui.geometry.Size(frameW, frameH),
+                androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())
+            )
+            val visibleLeft = maxOf(frameX, imageX)
+            val visibleTop = maxOf(frameY, imageY)
+            val visibleRight = minOf(frameX + frameW, imageX + imageW)
+            val visibleBottom = minOf(frameY + frameH, imageY + imageH)
+            if (visibleRight > visibleLeft && visibleBottom > visibleTop) {
+                drawRect(
+                    Color(0xFF0A84FF).copy(alpha = 0.28f),
+                    Offset(visibleLeft, visibleTop),
+                    androidx.compose.ui.geometry.Size(visibleRight - visibleLeft, visibleBottom - visibleTop)
+                )
+            }
+            val safeLineY = imageY + imageH * 0.92f
+            if (safeLineY in frameY..(frameY + frameH)) {
+                drawLine(
+                    Color(0xFFFF9F0A),
+                    Offset(maxOf(frameX, imageX), safeLineY),
+                    Offset(minOf(frameX + frameW, imageX + imageW), safeLineY),
+                    2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+            drawRoundRect(
+                Color(0xFF64D2FF),
+                Offset(frameX, frameY),
+                androidx.compose.ui.geometry.Size(frameW, frameH),
+                androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
+                style = Stroke(2.dp.toPx())
+            )
+        }
+        Text(
+            "蓝色区域为实际可见画面，橙色线为底部信息参考线；超出亮框的内容会被裁掉。",
+            color = Color(0xFF98989D),
+            fontSize = 10.sp
+        )
     }
 }
 
