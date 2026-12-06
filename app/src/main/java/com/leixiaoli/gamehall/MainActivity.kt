@@ -577,7 +577,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(if (isTank) "▰" else "✦", color = Color(0xFFE9F2E8), fontSize = 35.sp, fontWeight = FontWeight.Bold)
+                                            GameCover(context, identity, title)
                                         }
                                         Spacer(Modifier.width(14.dp))
                                         Column(Modifier.weight(1f)) {
