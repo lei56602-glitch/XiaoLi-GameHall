@@ -112,7 +112,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
-import com.leixiaoli.gamehall.core.engine.NesEngine
+import com.leixiaoli.gamehall.core.engine.GameEngineFacade
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusable
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicInteger
@@ -173,7 +176,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     val directory = remember { File(context.filesDir, "games/FC").apply { mkdirs() } }
     val games = remember {
         mutableStateListOf<File>().apply {
-            addAll(directory.listFiles()?.filter { it.isFile && it.extension.equals("nes", true) } ?: emptyList())
+            addAll(directory.listFiles()?.filter { it.isFile && GamePlatformDetector.detect(it) != null } ?: emptyList())
         }
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
@@ -255,6 +258,21 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     val downloadManager = remember {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
+    var watchedDownloadTree by remember {
+        mutableStateOf(downloadPrefs.getString("external_tree_uri", null)?.let(Uri::parse))
+    }
+    val browserFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                watchedDownloadTree = uri
+                downloadPrefs.edit().putString("external_tree_uri", uri.toString()).apply()
+                Toast.makeText(context, "已授权监测目录：浏览器下载文件将自动检查", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "目录授权失败，请重新选择", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     DisposableEffect(selectedTab, learningGamepadTarget, learningGamepadAxisTarget, currentGame) {
@@ -381,11 +399,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             } ?: error("下载文件暂时不可读取")
                         }
                         if (temp.length() < 16L) error("下载文件尚未完整写入")
-                        val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                        if (!valid) throw InvalidDownloadedRomException("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
+                        val isNes = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
+                        val isArcade = GamePlatformDetector.isArcadeRomSet(temp)
+                        if (!isNes && !isArcade) throw InvalidDownloadedRomException("下载内容不是有效的 NES ROM 或街机 ZIP ROMset")
                         val suggestedName = record.third.second
-                            ?: ("FC_" + System.currentTimeMillis() + ".nes")
-                        val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
+                            ?: ((if (isArcade) "ARCADE_" else "FC_") + System.currentTimeMillis() + if (isArcade) ".zip" else ".nes")
+                        val target = uniqueFile(directory, normalizedGameFileName(suggestedName, isArcade))
                         if (!temp.renameTo(target)) {
                             temp.copyTo(target, overwrite = false)
                         }
@@ -432,7 +451,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 selectedTab = "游戏库"
                 Toast.makeText(
                     context,
-                    "下载完成，已自动检测并导入：${NesGameCatalog.identify(context, target).displayName}",
+                    "下载完成，已自动检测并导入：${if (target.extension.equals("zip", true)) GamePlatformDetector.displayName(target) else NesGameCatalog.identify(context, target).displayName}",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -447,14 +466,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     LaunchedEffect(directory, importingGames) {
         while (true) {
             val found = directory.listFiles()?.filter { file ->
-                file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
-                    runCatching {
-                        file.inputStream().use { input ->
-                            val h = ByteArray(4)
-                            input.read(h) == 4 && h[0] == 0x4E.toByte() &&
-                                h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
-                        }
-                    }.getOrDefault(false)
+                file.isFile && file.length() >= 22L && GamePlatformDetector.detect(file) != null
             }.orEmpty()
             if (!importingGames) {
                 found.forEach { file ->
@@ -464,6 +476,64 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 }
             }
             delay(1500)
+        }
+    }
+
+    LaunchedEffect(watchedDownloadTree, directory, importingGames) {
+        val tree = watchedDownloadTree ?: return@LaunchedEffect
+        val stableSizes = mutableMapOf<String, Long>()
+        while (true) {
+            val candidates = withContext(Dispatchers.IO) {
+                ExternalDownloadScanner.listCandidateFiles(context, tree)
+            }
+            val importedUris = downloadPrefs.getStringSet("external_imported", emptySet()).orEmpty().toMutableSet()
+            for (uri in candidates) {
+                val uriKey = uri.toString()
+                if (uriKey in importedUris) continue
+                val size = ExternalDownloadScanner.fileSize(context, uri)
+                if (size <= 0L) continue
+                val previousSize = stableSizes.put(uriKey, size)
+                if (previousSize != size) continue
+                val imported = withContext(Dispatchers.IO) {
+                    val name = ExternalDownloadScanner.displayName(context, uri)
+                        ?: ("browser_" + System.currentTimeMillis() + if (uri.toString().endsWith(".zip")) ".zip" else ".nes")
+                    val suffix = if (name.endsWith(".zip", true)) ".zip" else ".nes"
+                    val temp = File.createTempFile("browser_incoming_", suffix, directory)
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("无法读取浏览器下载文件")
+                        val platform = GamePlatformDetector.detect(temp) ?: return@withContext null
+                        val safeName = name.filter { it != '/' && it.code != 92 && !it.isISOControl() }
+                            .trim().ifBlank { "browser_" + System.currentTimeMillis() + suffix }
+                        val target = uniqueFile(directory, safeName)
+                        if (!temp.renameTo(target)) temp.copyTo(target, overwrite = false)
+                        val identity = NesGameCatalog.identify(context, target).let {
+                            if (platform == GamePlatform.ARCADE) it.copy(displayName = GamePlatformDetector.displayName(target)) else it
+                        }
+                        target to identity
+                    } finally {
+                        temp.delete()
+                    }
+                }
+                if (imported != null) {
+                    val (target, identity) = imported
+                    val duplicate = withContext(Dispatchers.IO) {
+                        games.toList().firstOrNull { existing ->
+                            existing.absolutePath != target.absolutePath &&
+                                runCatching { NesGameCatalog.sameRom(existing, target) }.getOrDefault(false)
+                        }
+                    }
+                    if (duplicate != null) target.delete() else {
+                        if (games.none { it.absolutePath == target.absolutePath }) games.add(0, target)
+                        gameIdentityMap[target.absolutePath] = identity
+                        Toast.makeText(context, "浏览器下载游戏已自动识别并导入：${identity.displayName}", Toast.LENGTH_LONG).show()
+                    }
+                    importedUris.add(uriKey)
+                    downloadPrefs.edit().putStringSet("external_imported", importedUris).apply()
+                }
+            }
+            delay(3000)
         }
     }
 
@@ -489,7 +559,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             var createdFile: File? = null
                             try {
                                 val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
-                                if (!name.endsWith(".nes", true)) {
+                                if (!name.endsWith(".nes", true) && !name.endsWith(".zip", true)) {
                                     skipped++
                                     failures.add("$name：格式不支持")
                                 } else {
@@ -500,14 +570,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     context.contentResolver.openInputStream(uri)?.use { input ->
                                         target.outputStream().use { output -> input.copyTo(output) }
                                     } ?: error("无法读取文件")
-                                    val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                                    if (!valid) {
+                                    val platform = GamePlatformDetector.detect(target)
+                                    if (platform == null) {
                                         target.delete()
                                         createdFile = null
                                         skipped++
                                         failures.add("$name：文件头无效")
                                     } else {
-                                        val identity = NesGameCatalog.identify(context, target)
+                                        val identity = NesGameCatalog.identify(context, target).let {
+                                            if (platform == GamePlatform.ARCADE) it.copy(displayName = GamePlatformDetector.displayName(target)) else it
+                                        }
                                         if (identity.crc32 in knownCrcs) {
                                             target.delete()
                                             createdFile = null
@@ -600,7 +672,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+                        Modifier.width(116.dp).fillMaxHeight().focusGroup().focusRestorer()
+                            .background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -630,7 +703,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.weight(1f).fillMaxHeight().focusGroup().focusRestorer()) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -659,7 +732,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "FC / NES 模拟器", color = Color(0xFFB5C0D2),
+                                    "多平台模拟器 · FC / NES / 街机", color = Color(0xFFB5C0D2),
                                     fontSize = 19.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -736,19 +809,20 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         if (filteredGames.isEmpty()) {
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 Text(
-                                    if (games.isEmpty()) "还没有游戏，点击上方按钮导入本地 .nes 文件" else "没有找到匹配的游戏",
+                                    if (games.isEmpty()) "还没有游戏，点击上方按钮导入 .nes 或街机 .zip 文件" else "没有找到匹配的游戏",
                                     color = Color(0xFF7F8BA0), fontSize = 14.sp
                                 )
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
                                     val identity = gameIdentityMap[game.absolutePath]
-                                    val title = identity?.displayName ?: cleanGameName(game)
+                                    val title = if (game.extension.equals("zip", true)) GamePlatformDetector.displayName(game)
+                                        else identity?.displayName ?: cleanGameName(game)
                                     val isTank = title.contains("坦克")
                                     var gameCardFocused by remember(game.absolutePath) { mutableStateOf(false) }
                                     Row(
@@ -825,6 +899,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         GameDownloadPage(
                             url = GAME_DOWNLOAD_URL,
+                            onSelectFolder = { browserFolderPicker.launch(watchedDownloadTree) },
                             onDownloadStarted = { id ->
                                 pendingDownloadId = id
                                 downloadPrefs.edit().putLong("pending_id", id).apply()
@@ -1119,7 +1194,8 @@ private fun cheatFormatError(value: String): String? {
 @Composable
 private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit: () -> Unit) {
     val context = LocalContext.current
-    val engine = remember { NesEngine.get() }
+    val engine = remember(game.absolutePath) { GameEngineFacade(context, game) }
+    val isArcadeGame = game.extension.equals("zip", true)
     val pressed = remember { mutableStateMapOf<String, Boolean>() }
     val oneShotHandler = remember(game.absolutePath) { Handler(Looper.getMainLooper()) }
     val oneShotHeld = remember(game.absolutePath) { mutableSetOf<String>() }
@@ -1135,6 +1211,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var selectedGamepadDescriptor by remember { mutableStateOf("default") }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var toolbarExpanded by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var pauseMessage by remember { mutableStateOf("游戏已暂停") }
@@ -1192,6 +1269,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
     BackHandler {
         when {
+            toolbarExpanded -> toolbarExpanded = false
             showExitConfirm -> {
                 showExitConfirm = false
                 if (isPaused) showPauseMenu = true
@@ -1218,6 +1296,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var globalOpacity by remember { mutableStateOf(controlPrefs.getFloat("global_opacity", 0.78f).coerceIn(0.15f, 1f)) }
     var videoFilter by remember { mutableStateOf(controlPrefs.getInt("video_filter", 0).coerceIn(0, 10)) }
     val layoutPrefix = remember(game.absolutePath) { "game_" + game.absolutePath.hashCode() }
+    var controlMode by remember(game.absolutePath) {
+        mutableStateOf(controlPrefs.getString(layoutPrefix + "_control_mode", "thumb") ?: "thumb")
+    }
     var videoLayoutMode by remember { mutableStateOf(controlPrefs.getInt(layoutPrefix + "_video_mode", 0).coerceIn(0, 2)) }
     var videoZoom by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_zoom", 1f).coerceIn(0.5f, 2f)) }
     var videoOffsetX by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_x", 0f).coerceIn(-0.5f, 0.5f)) }
@@ -1227,7 +1308,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     }
     val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
-            listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
+            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
                 put(key, controlPrefs.getFloat(layoutPrefix + "_scale_" + key, 1f).coerceIn(0.65f, 1.6f))
             }
         }
@@ -1300,7 +1381,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER
             val uiOverlayNeedsFocus = showPauseMenu || showCheats || showControlSettings ||
-                showGamepadMapping || showVideoLayoutSettings || showExitConfirm
+                showGamepadMapping || showVideoLayoutSettings || showExitConfirm || toolbarExpanded
+            val isPhysicalGameController = device != null &&
+                ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                    (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
@@ -1312,7 +1396,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 learningGamepadTarget = null
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
-            } else if (uiOverlayNeedsFocus && isDpadNavigationKey) {
+            } else if (isDpadNavigationKey && (!isPhysicalGameController || uiOverlayNeedsFocus)) {
                 // Let Android TV / keyboard focus move through pause, settings, cheat and confirmation dialogs.
                 false
             } else {
@@ -1447,7 +1531,12 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         onDispose { engine.setPaused(false); engine.setPad1(0); engine.setTurboMask(0); engine.unload() }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val toolbarFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(game.absolutePath) {
+        delay(250)
+        runCatching { toolbarFocusRequester.requestFocus() }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).background(Color.Black)) {
         val wideLayout = maxWidth > maxHeight
         Box(Modifier.fillMaxSize()) {
         if (loaded) {
@@ -1468,77 +1557,88 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 }
             )
             if (!editMode) {
-                ThumbDirectionArea(
-                    modifier = Modifier.align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.5f),
-                    opacity = globalOpacity,
-                    eightDirectionMode = eightDirectionMode,
-                    onDirection = { name, down -> update(name, down, 0) }
-                )
+                if (controlMode == "physical") {
+                    PhysicalDpad(
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
+                        opacity = globalOpacity,
+                        scale = buttonScale["JOYSTICK"] ?: 1f,
+                        onDirection = { name, down -> update(name, down, 0) }
+                    )
+                } else {
+                    ThumbDirectionArea(
+                        modifier = Modifier.align(Alignment.CenterStart)
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.5f),
+                        opacity = globalOpacity,
+                        eightDirectionMode = eightDirectionMode,
+                        onDirection = { name, down -> update(name, down, 0) }
+                    )
+                }
             }
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // A：连发射击，B：连发跳跃；C：单发射击，D：单次跳跃
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HoldButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["A"] = it }) { down -> update("A", down, B) }
-                    HoldButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["B"] = it }) { down -> update("B", down, B) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TapButton("C", Color(0xFF2F63B8), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
-                    TapButton("D", Color(0xFF32945B), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, touchScale = buttonTouchScale["D"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
+                // A/B hold-to-fire/jump; C/D are short single-action pulses.
+                if (controlMode == "physical") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PhysicalActionButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f) { down -> update("A", down, B) }
+                        PhysicalActionButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f) { down -> update("B", down, B) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PhysicalActionButton("C", Color(0xFF2F63B8), opacity = globalOpacity, tap = true, scale = buttonScale["C"] ?: 1f) { down -> update("C", down, A) }
+                        PhysicalActionButton("D", Color(0xFF32945B), opacity = globalOpacity, tap = true, scale = buttonScale["D"] ?: 1f) { down -> update("D", down, A) }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HoldButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["A"] = it }) { down -> update("A", down, B) }
+                        HoldButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["B"] = it }) { down -> update("B", down, B) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TapButton("C", Color(0xFF2F63B8), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
+                        TapButton("D", Color(0xFF32945B), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, touchScale = buttonTouchScale["D"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
+                    }
                 }
             }
             Row(
-                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (wideLayout) 8.dp else 4.dp),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = if (wideLayout) 8.dp else 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 HoldButton("SELECT", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
                 HoldButton("START", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
             }
         } else {
-            Text(error ?: "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
+            Text(error ?: if (isArcadeGame) "正在启动街机模拟核心…" else "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
-        Row(
-            Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "暂停",
-                color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { isPaused = true; engine.setPaused(true); showPauseMenu = true }.padding(horizontal = 12.dp)
-            )
-            Text(
-                if (editMode) "完成控制编辑" else "控制布局",
-                color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { editMode = !editMode }.padding(horizontal = 12.dp)
-            )
-            Text(
-                "画面布局", color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { showVideoLayoutSettings = true }.padding(horizontal = 12.dp)
-            )
-            Text(
-                "设置", color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { showControlSettings = true }.padding(horizontal = 12.dp)
-            )
-            Text(
-                "金手指", color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { showCheats = true }.padding(horizontal = 12.dp)
-            )
-            Text(
-                "退出", color = Color(0xFFFF8A8A), fontSize = 13.sp,
-                modifier = Modifier.height(44.dp).background(Color(0x66000000), RoundedCornerShape(8.dp))
-                    .clickable { showExitConfirm = true }.padding(horizontal = 12.dp)
-            )
+        if (toolbarExpanded) {
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GameToolbarButton("暂停") { isPaused = true; engine.setPaused(true); showPauseMenu = true }
+                GameToolbarButton(if (editMode) "完成编辑" else "控制布局") { editMode = !editMode }
+                GameToolbarButton("画面布局") { showVideoLayoutSettings = true }
+                GameToolbarButton("设置") { showControlSettings = true }
+                if (!isArcadeGame) GameToolbarButton("金手指") { showCheats = true }
+                GameToolbarButton("退出", Color(0xFFFF8A8A)) { showExitConfirm = true }
+                GameToolbarButton("收起 ▾") { toolbarExpanded = false }
+            }
+        } else {
+            var triangleFocused by remember { mutableStateOf(false) }
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(46.dp)
+                    .focusRequester(toolbarFocusRequester)
+                    .onFocusChanged { triangleFocused = it.isFocused }
+                    .background(Color(0xCC182333), RoundedCornerShape(13.dp))
+                    .border(if (triangleFocused) 2.dp else 1.dp,
+                        if (triangleFocused) Color(0xFF53D8E8) else Color(0x668CA4BF), RoundedCornerShape(13.dp))
+                    .clickable { toolbarExpanded = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("◢", color = Color(0xFFBDEBFF), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
         }
         if (showPauseMenu) {
             AlertDialog(
@@ -1597,6 +1697,18 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Text("操作模式", fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                controlMode = "thumb"
+                                controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
+                            }) { Text((if (controlMode == "thumb") "● " else "○ ") + "触摸摇杆") }
+                            TextButton(onClick = {
+                                controlMode = "physical"
+                                controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
+                            }) { Text((if (controlMode == "physical") "● " else "○ ") + "实体模拟按键") }
+                        }
+                        Text(if (controlMode == "physical") "实体风格十字方向键与凸起 A/B/C/D 按钮；A/B 按住连发，C/D 单次触发。" else "左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
                         Text("全局透明度：" + (globalOpacity * 100).toInt() + "%")
                         Slider(
                             value = globalOpacity,
@@ -1623,10 +1735,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             showControlSettings = false
                             showGamepadMapping = true
                         }) { Text("蓝牙手柄按键映射与学习  →") }
-                        listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
+                        listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Text(if (key == "JOYSTICK") "方向键" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
                                 Slider(
                                     value = value,
                                     onValueChange = {
