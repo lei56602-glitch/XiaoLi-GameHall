@@ -16,3 +16,13 @@
 
 ## ROM files
 No copyrighted game ROMs are distributed with this application. Users must supply game images they are legally entitled to use.
+
+
+## NES ROM identification metadata
+- Source: https://github.com/libretro/libretro-database
+- Files: `dat/Nintendo - Nintendo Entertainment System.dat` and `metadat/no-intro/Nintendo - Nintendo Entertainment System.dat`
+- License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+- The application includes a compact CRC32-to-title index derived from these metadata files. No ROM contents are included.
+
+## Game box-art lookup
+- Box-art images are fetched on demand from the RetroArch / libretro thumbnail service and cached locally. They are not bundled with the APK.
