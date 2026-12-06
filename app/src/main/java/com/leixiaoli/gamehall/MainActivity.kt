@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +71,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
@@ -102,6 +105,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -715,7 +719,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                PremiumTextButton(onClick = {
                     val file = renameGameFile
                     if (file != null && NesGameCatalog.rename(context, file, renameGameDraft)) {
                         gameIdentityMap[file.absolutePath] = NesGameCatalog.identify(context, file)
@@ -724,7 +728,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     renameGameFile = null
                 }) { Text("保存") }
             },
-            dismissButton = { TextButton(onClick = { renameGameFile = null }) { Text("取消") } }
+            dismissButton = { PremiumTextButton(onClick = { renameGameFile = null }) { Text("取消") } }
         )
     }
 
@@ -816,7 +820,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     fontSize = 19.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Button(
+                                PremiumButton(
                                     onClick = { importer.launch(arrayOf("*/*")) },
                                     shape = RoundedCornerShape(28.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF11BFD2)),
@@ -826,7 +830,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("导入本地游戏文件", color = Color(0xFF9EAABD), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                TextButton(
+                                PremiumTextButton(
                                     onClick = {
                                         if (importingGames) {
                                             Toast.makeText(context, "正在导入，请稍候", Toast.LENGTH_SHORT).show()
@@ -848,7 +852,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     },
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                 ) { Text("扫描目录", color = Color(0xFF55D7E5), fontSize = 12.sp) }
-                                Button(
+                                PremiumButton(
                                     onClick = { selectedTab = "下载" },
                                     shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8)),
@@ -951,11 +955,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                                 Text("原文件：${game.name}", color = Color(0xFF7F8BA0), fontSize = 10.sp, maxLines = 1)
                                             }
                                         }
-                                        TextButton(onClick = {
+                                        PremiumTextButton(onClick = {
                                             renameGameFile = game
                                             renameGameDraft = title
                                         }) { Text("改名", color = Color(0xFF9DB5D4), fontSize = 12.sp) }
-                                        Button(
+                                        PremiumButton(
                                             onClick = { currentGame = game },
                                             shape = RoundedCornerShape(26.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF), contentColor = Color.White),
@@ -1041,7 +1045,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
                         Spacer(Modifier.height(18.dp))
-                        Button(onClick = { selectedTab = "手柄设置" }) {
+                        PremiumButton(onClick = { selectedTab = "手柄设置" }) {
                             Text("实体手柄设置 / 连接检测 / 按键映射  →")
                         }
                         Spacer(Modifier.height(18.dp))
@@ -1067,7 +1071,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("蓝牙 / USB 手柄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { selectedTab = "设置"; learningGamepadTarget = null }) { Text("返回设置") }
+                            PremiumTextButton(onClick = { selectedTab = "设置"; learningGamepadTarget = null }) { Text("返回设置") }
                         }
                         Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先配对并连接，连接状态会自动刷新。" else
                             "已检测到：${connectedControllers.joinToString("、") { it.name }}",
@@ -1077,7 +1081,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 connectedControllers.forEach { device ->
                                     val descriptor = controllerProfileId(device)
-                                    TextButton(onClick = { selectedGamepadDescriptor = descriptor }) {
+                                    PremiumTextButton(onClick = { selectedGamepadDescriptor = descriptor }) {
                                         Text(if (selectedGamepadDescriptor == descriptor) "✓ ${device.name}" else device.name, maxLines = 1)
                                     }
                                 }
@@ -1085,7 +1089,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         val selectedControllerName = connectedControllers.firstOrNull { controllerProfileId(it) == selectedGamepadDescriptor }?.name
                         Text("当前配置：${selectedControllerName ?: if (selectedGamepadDescriptor == "default") "全局默认" else selectedGamepadDescriptor}", color = Color(0xFF9BA8BC), fontSize = 11.sp)
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                 .onFailure { Toast.makeText(context, "无法打开系统蓝牙设置", Toast.LENGTH_SHORT).show() }
                         }) { Text("打开系统蓝牙设置") }
@@ -1099,18 +1103,18 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         color = Color(0xFF9BA8BC), fontSize = 11.sp)
                                 }
                                 if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
-                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                    PremiumTextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
                                         Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
                                     }
                                 }
-                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                PremiumTextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
                                     Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
                                 }
                             }
                         }
                         if (learningGamepadTarget != null) {
                             Text("正在学习「${gamepadTargetLabel(learningGamepadTarget!!)}」，请按下实体手柄按键。", color = Color(0xFF53E0A5), fontSize = 13.sp)
-                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                            PremiumTextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
                         }
                         Text("摇杆死区：${(gamepadDeadzone * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 13.sp)
                         Slider(value = gamepadDeadzone, onValueChange = {
@@ -1119,12 +1123,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }, valueRange = 0.08f..0.65f)
                         if (learningGamepadAxisTarget != null) {
                             Text("正在学习「${gamepadTargetLabel(learningGamepadAxisTarget!!)}」的摇杆方向，请将摇杆推向目标方向并保持。", color = Color(0xFF53E0A5), fontSize = 13.sp)
-                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
+                            PremiumTextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆方向映射：", color = Color(0xFFCBD5E1), fontSize = 13.sp)
                         Text("上 ${axisMappingLabel("UP")}   下 ${axisMappingLabel("DOWN")}   左 ${axisMappingLabel("LEFT")}   右 ${axisMappingLabel("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         Text("死区建议从 20%–25% 开始；数值越低，轻推越容易响应。方向键不受死区影响。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             if (selectedGamepadDescriptor == "default") {
                                 gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
                                 listOf("key_X", "key_Y").forEach { legacyKey -> gamepadSettingsPrefs.edit().remove(legacyKey).apply() }
@@ -1243,7 +1247,7 @@ private fun GameDownloadPage(
             ) {
                 sources.filter { it.enabled }.forEach { source ->
                     val selected = selectedSourceId == source.id
-                    TextButton(
+                    PremiumTextButton(
                         onClick = {
                             selectedSourceId = source.id
                             GameDownloadSources.select(context, source.id)
@@ -1259,7 +1263,7 @@ private fun GameDownloadPage(
                     }
                 }
             }
-            TextButton(
+            PremiumTextButton(
                 onClick = { sourceManagementExpanded = !sourceManagementExpanded },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
             ) { Text(if (sourceManagementExpanded) "收起管理 ▲" else "管理下载源 ▼", color = Color(0xFF65DCEB), fontSize = 12.sp) }
@@ -1291,13 +1295,13 @@ private fun GameDownloadPage(
                                 }
                             }
                         })
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             editingSourceId = source.id
                             draftName = source.name
                             draftUrl = source.url
                             sourceError = null
                         }) { Text("编辑", fontSize = 12.sp) }
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             sources.removeAll { it.id == source.id }
                             if (selectedSourceId == source.id) {
                                 selectedSourceId = sources.firstOrNull { it.enabled }?.id ?: "builtin-default"
@@ -1320,7 +1324,7 @@ private fun GameDownloadPage(
                 }
                 if (!sourceError.isNullOrBlank()) Text(sourceError!!, color = Color(0xFFFF9A9A), fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = {
+                    PremiumButton(onClick = {
                         val name = draftName.trim().ifBlank { "自定义下载源" }.take(40)
                         val address = draftUrl.trim()
                         if (!GameDownloadSources.isValidUrl(address)) {
@@ -1345,11 +1349,11 @@ private fun GameDownloadPage(
                         }
                     }) { Text(if (editingSourceId == null) "添加下载源" else "保存修改") }
                     if (editingSourceId != null) {
-                        TextButton(onClick = { editingSourceId = null; draftName = ""; draftUrl = ""; sourceError = null }) {
+                        PremiumTextButton(onClick = { editingSourceId = null; draftName = ""; draftUrl = ""; sourceError = null }) {
                             Text("取消编辑")
                         }
                     }
-                    TextButton(onClick = onSelectFolder) { Text("授权监测下载目录") }
+                    PremiumTextButton(onClick = onSelectFolder) { Text("授权监测下载目录") }
                 }
                 Text(
                     "网页下载完成后会自动校验并导入；浏览器下载目录需要先授权。",
@@ -1973,7 +1977,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 title = { Text("游戏已暂停") },
                 text = { Text(pauseMessage) },
                 confirmButton = {
-                    TextButton(onClick = {
+                    PremiumTextButton(onClick = {
                         showPauseMenu = false
                         isPaused = false
                         engine.setPaused(false)
@@ -1981,17 +1985,17 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             val saveFile = File(context.filesDir, "saves/" + game.nameWithoutExtension + ".slot0.state")
                             saveFile.parentFile?.mkdirs()
                             engine.saveState(0, saveFile)
                             pauseMessage = if (saveFile.exists() && saveFile.length() > 0) "即时存档已保存" else "存档失败，请检查存储空间"
                         }) { Text("存档") }
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             val saveFile = File(context.filesDir, "saves/" + game.nameWithoutExtension + ".slot0.state")
                             pauseMessage = if (saveFile.exists() && engine.loadState(0, saveFile)) "即时存档已读取" else "没有可读取的即时存档"
                         }) { Text("读档") }
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             showPauseMenu = false
                             showExitConfirm = true
                         }) { Text("退出") }
@@ -2005,13 +2009,13 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 title = { Text("退出当前游戏？") },
                 text = { Text("退出后将返回游戏列表。") },
                 confirmButton = {
-                    TextButton(onClick = {
+                    PremiumTextButton(onClick = {
                         showExitConfirm = false
                         onExit()
                     }) { Text("退出") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showExitConfirm = false; if (isPaused) showPauseMenu = true }) { Text("继续游戏") }
+                    PremiumTextButton(onClick = { showExitConfirm = false; if (isPaused) showPauseMenu = true }) { Text("继续游戏") }
                 }
             )
         }
@@ -2026,11 +2030,11 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     ) {
                         Text("操作模式", fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = {
+                            PremiumTextButton(onClick = {
                                 controlMode = "thumb"
                                 controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
                             }) { Text((if (controlMode == "thumb") "● " else "○ ") + "触摸滑动") }
-                            TextButton(onClick = {
+                            PremiumTextButton(onClick = {
                                 controlMode = "physical"
                                 controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
                             }) { Text((if (controlMode == "physical") "● " else "○ ") + "屏幕十字键") }
@@ -2058,7 +2062,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         )
                         Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             showControlSettings = false
                             showGamepadMapping = true
                         }) { Text("蓝牙手柄按键映射与学习  →") }
@@ -2095,7 +2099,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 Text((value * 100).toInt().toString() + "%", fontSize = 11.sp)
                             }
                         }
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
                                 controlOffsets[key] = Offset.Zero
                                 buttonScale[key] = 1f
@@ -2110,13 +2114,13 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                     .apply()
                             }
                         }) { Text("恢复当前游戏默认布局") }
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             showControlSettings = false
                             showVideoLayoutSettings = true
                         }) { Text("打开游戏画面布局调试  →") }
                         Text("画面滤镜（默认原始像素）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         listOf("原始像素", "扫描线", "CRT", "点阵", "XBR", "HQ2X", "HQ4X", "XBR+点阵", "4XBR", "4XBR+点阵", "HQ4X+点阵").forEachIndexed { index, name ->
-                            TextButton(onClick = {
+                            PremiumTextButton(onClick = {
                                 videoFilter = index
                                 controlPrefs.edit().putInt("video_filter", index).apply()
                                 engine.setVideoFilter(index)
@@ -2126,7 +2130,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showControlSettings = false }) { Text("完成") } }
+                confirmButton = { PremiumTextButton(onClick = { showControlSettings = false }) { Text("完成") } }
             )
         }
         if (showGamepadMapping) {
@@ -2169,22 +2173,22 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 )
                                 Text(gamepadKeyLabel(target), fontSize = 11.sp, color = Color(0xFF7B8798), modifier = Modifier.padding(end = 8.dp))
                                 if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
-                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                    PremiumTextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
                                         Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
                                     }
                                 }
-                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                PremiumTextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
                                     Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
                                 }
                             }
                         }
                         if (learningGamepadTarget != null) {
                             Text("正在等待输入：${learningGamepadTarget}。按下实体手柄按键即可完成。", color = Color(0xFF16834A), fontSize = 12.sp)
-                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                            PremiumTextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
                         }
                         if (learningGamepadAxisTarget != null) {
                             Text("正在学习本游戏的「${learningGamepadAxisTarget}」摇杆方向，请推向目标方向并保持。", color = Color(0xFF16834A), fontSize = 12.sp)
-                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
+                            PremiumTextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆灵敏度 / 死区：" + (gamepadDeadzone * 100).toInt() + "%", fontSize = 12.sp)
                         Slider(
@@ -2196,14 +2200,14 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             valueRange = 0.15f..0.85f
                         )
                         Text("左摇杆和摇杆帽控制方向；十字键也可直接控制方向。死区可调，避免轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             gamepadOverridePrefs.edit().clear().apply()
                             learningGamepadTarget = null
                             learningGamepadAxisTarget = null
                         }) { Text("清除本游戏映射覆盖") }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null }) { Text("完成") } }
+                confirmButton = { PremiumTextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null }) { Text("完成") } }
             )
         }
         if (showVideoLayoutSettings) {
@@ -2217,7 +2221,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     ) {
                         Text("画面显示模式", fontWeight = FontWeight.SemiBold)
                         listOf("4:3 居中（完整画面）", "全屏拉伸（不留黑边）", "全屏铺满（保持比例，裁切边缘）").forEachIndexed { index, label ->
-                            TextButton(onClick = {
+                            PremiumTextButton(onClick = {
                                 videoLayoutMode = index
                                 controlPrefs.edit().putInt(layoutPrefix + "_video_mode", index).apply()
                                 applyVideoLayout()
@@ -2241,7 +2245,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             controlPrefs.edit().putFloat(layoutPrefix + "_video_y", it).apply()
                             applyVideoLayout()
                         }, valueRange = -0.5f..0.5f)
-                        TextButton(onClick = {
+                        PremiumTextButton(onClick = {
                             videoLayoutMode = 0
                             videoZoom = 1f
                             videoOffsetX = 0f
@@ -2257,7 +2261,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         Text("提示：全屏铺满会裁掉画面边缘；全屏拉伸会改变原始比例。", fontSize = 11.sp, color = Color(0xFF7B8798))
                     }
                 },
-                confirmButton = { TextButton(onClick = { showVideoLayoutSettings = false }) { Text("完成") } }
+                confirmButton = { PremiumTextButton(onClick = { showVideoLayoutSettings = false }) { Text("完成") } }
             )
         }
         if (showCheats) {
@@ -2296,7 +2300,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         if (cheatDraftCode.isNotBlank()) {
                             Text(currentError ?: "格式检查通过", color = if (currentError == null) Color(0xFF16834A) else Color(0xFFCC4545), fontSize = 11.sp)
                         }
-                        Button(
+                        PremiumButton(
                             onClick = {
                                 val code = cheatDraftCode.trim().uppercase()
                                 if (cheatFormatError(code) == null) {
@@ -2349,14 +2353,14 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                         fontSize = 10.sp
                                     )
                                 }
-                                TextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
+                                PremiumTextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
                             }
                         }
                         Text("保存后会调用 FCEUmm 的 libretro 作弊接口；接口不返回效果确认，是否生效仍需在游戏内验证。", fontSize = 11.sp, color = Color(0xFF778397))
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    PremiumTextButton(onClick = {
                         engine.resetCheats()
                         // FCEUmm 当前 libretro 实现会忽略 retro_cheat_set 的 enabled/index 参数；
                         // 因此先 reset，再只把启用且格式有效的条目重新提交，才能可靠实现单条停用。
@@ -2378,12 +2382,70 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     }) { Text("保存并应用") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showCheats = false }) { Text("取消") }
+                    PremiumTextButton(onClick = { showCheats = false }) { Text("取消") }
                 }
             )
         }
         }
     }
+}
+
+@Composable
+private fun PremiumTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = TextButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    TextButton(
+        onClick = onClick,
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .background(
+                if (focused) Color(0xFF183B59) else Color.Transparent,
+                RoundedCornerShape(11.dp)
+            )
+            .border(
+                if (focused) 3.dp else 0.dp,
+                if (focused) Color(0xFF64D2FF) else Color.Transparent,
+                RoundedCornerShape(11.dp)
+            ),
+        enabled = enabled,
+        contentPadding = contentPadding,
+        content = content
+    )
+}
+
+@Composable
+private fun PremiumButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small,
+    colors: androidx.compose.material3.ButtonColors = ButtonDefaults.buttonColors(),
+    border: androidx.compose.foundation.BorderStroke? = null,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .border(
+                if (focused) 3.dp else 0.dp,
+                if (focused) Color(0xFF64D2FF) else Color.Transparent,
+                shape
+            ),
+        enabled = enabled,
+        shape = shape,
+        colors = colors,
+        border = border,
+        contentPadding = contentPadding,
+        content = content
+    )
 }
 
 @Composable
