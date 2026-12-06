@@ -698,12 +698,18 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     }
                 }
                 "手柄设置" -> {
-                    val connectedControllers = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
-                        .filter { device ->
-                            (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                            (device.sources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
-                            (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                    val connectedControllers = mutableListOf<android.view.InputDevice>()
+                    for (deviceId: Int in android.view.InputDevice.getDeviceIds()) {
+                        val controller: android.view.InputDevice? = android.view.InputDevice.getDevice(deviceId)
+                        if (controller != null) {
+                            val sources: Int = controller.sources
+                            val isController: Boolean =
+                                (sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+                                (sources and android.view.InputDevice.SOURCE_DPAD) == android.view.InputDevice.SOURCE_DPAD ||
+                                (sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                            if (isController) connectedControllers.add(controller)
                         }
+                    }
                     Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
