@@ -1521,7 +1521,7 @@ private data class CheatEntry(
     val verified: Boolean = false
 )
 
-private fun cheatCodeType(value: String): String? {
+internal fun cheatCodeType(value: String): String? {
     val code = value.trim().uppercase()
     val rawRam = Regex("^[0-9A-F]{4}:[0-9A-F]{2}$")
     val rawCompare = Regex("^[0-9A-F]{4}\\?[0-9A-F]{2}:[0-9A-F]{2}$")
@@ -1535,7 +1535,7 @@ private fun cheatCodeType(value: String): String? {
     }
 }
 
-private fun cheatFormatError(value: String): String? =
+internal fun cheatFormatError(value: String): String? =
     if (cheatCodeType(value) != null) null
     else "FCEUmm 格式不匹配：Game Genie 6/8 位、PAR 8 位十六进制、RAM 为 AAAA:VV 或 AAAA?CC:VV"
 
