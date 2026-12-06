@@ -662,7 +662,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                else -> {
+                "设置" -> {
                     Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
                         Text("设置", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(18.dp))
