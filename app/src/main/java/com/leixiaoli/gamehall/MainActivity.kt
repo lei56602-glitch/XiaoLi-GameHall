@@ -1269,6 +1269,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         // C/D are tap buttons on the virtual panel: emit one short pulse per physical press.
                         if (isDown) {
                             if (oneShotHeld.add(target)) {
+                                // Match TapButton: a short 90 ms pulse, independent of how long the physical key is held.
+                                oneShotReleaseCallbacks.remove(target)?.let { oneShotHandler.removeCallbacks(it) }
                                 update(target, true, 0)
                                 val release = Runnable {
                                     update(target, false, 0)
@@ -1279,8 +1281,6 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             }
                         } else {
                             oneShotHeld.remove(target)
-                            oneShotReleaseCallbacks.remove(target)?.let { oneShotHandler.removeCallbacks(it) }
-                            update(target, false, 0)
                         }
                     } else {
                         update(key, isDown, 0)
