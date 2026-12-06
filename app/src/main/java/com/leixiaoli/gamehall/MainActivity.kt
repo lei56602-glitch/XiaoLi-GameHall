@@ -755,7 +755,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().focusGroup().focusRestorer()) {
+                Column(Modifier.weight(1f).fillMaxHeight().focusGroup().focusRestorer(null)) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
