@@ -190,7 +190,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
     var selectedGamepadDescriptor by remember { mutableStateOf("default") }
     val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
-    var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.22f).coerceIn(0.08f, 0.65f)) }
     var controllerRefresh by remember { mutableStateOf(0) }
     LaunchedEffect(selectedTab) {
         if (selectedTab == "手柄设置") {
@@ -749,7 +749,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             ) {
                                 Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                                     color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
-                                Text(if (tab == "手柄设置") "实体手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
                                     fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
@@ -760,17 +760,25 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                var backFocused by remember { mutableStateOf(false) }
                 Text(
                     "‹", color = Color.White, fontSize = 36.sp,
-                    modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(end = 18.dp)
+                    modifier = Modifier.onFocusChanged { backFocused = it.isFocused }
+                        .background(if (backFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .border(if (backFocused) 2.dp else 0.dp, if (backFocused) Color(0xFF6CF2FF) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { selectedTab = "游戏库" }.padding(horizontal = 10.dp)
                 )
                 Text(
                     "小李游戏厅", color = Color.White, fontSize = 22.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                 )
+                var settingsFocused by remember { mutableStateOf(false) }
                 Text(
                     "⚙", color = Color.White, fontSize = 26.sp,
-                    modifier = Modifier.clickable { selectedTab = "设置" }.padding(horizontal = 6.dp)
+                    modifier = Modifier.onFocusChanged { settingsFocused = it.isFocused }
+                        .background(if (settingsFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .border(if (settingsFocused) 2.dp else 0.dp, if (settingsFocused) Color(0xFF6CF2FF) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .clickable { selectedTab = "设置" }.padding(horizontal = 10.dp)
                 )
             }
 
@@ -1090,14 +1098,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Slider(value = gamepadDeadzone, onValueChange = {
                             gamepadDeadzone = it
                             gamepadSettingsPrefs.edit().putFloat("deadzone", it).apply()
-                        }, valueRange = 0.15f..0.85f)
+                        }, valueRange = 0.08f..0.65f)
                         if (learningGamepadAxisTarget != null) {
                             Text("正在学习「${gamepadTargetLabel(learningGamepadAxisTarget!!)}」的摇杆方向，请将摇杆推向目标方向并保持。", color = Color(0xFF53E0A5), fontSize = 13.sp)
                             TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆方向映射：", color = Color(0xFFCBD5E1), fontSize = 13.sp)
                         Text("上 ${axisMappingLabel("UP")}   下 ${axisMappingLabel("DOWN")}   左 ${axisMappingLabel("LEFT")}   右 ${axisMappingLabel("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
-                        Text("摇杆死区越高，越能过滤轻微漂移。方向键与摇杆映射分别保存。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        Text("死区建议从 20%–25% 开始；数值越低，轻推越容易响应。方向键不受死区影响。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         TextButton(onClick = {
                             if (selectedGamepadDescriptor == "default") {
                                 gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
@@ -1111,8 +1119,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             learningGamepadTarget = null
                             learningGamepadAxisTarget = null
                             if (selectedGamepadDescriptor == "default") {
-                                gamepadDeadzone = 0.55f
-                                gamepadSettingsPrefs.edit().putFloat("deadzone", 0.55f).apply()
+                                gamepadDeadzone = 0.22f
+                                gamepadSettingsPrefs.edit().putFloat("deadzone", 0.22f).apply()
                             }
                         }) { Text("恢复标准默认映射") }
                     }
@@ -1125,8 +1133,20 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf("游戏库", "下载", "存档", "手柄设置", "设置").forEach { tab ->
+                    var tabFocused by remember(tab) { mutableStateOf(false) }
                     Column(
-                        Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
+                        Modifier.weight(1f).fillMaxHeight()
+                            .onFocusChanged { tabFocused = it.isFocused }
+                            .background(
+                                if (tabFocused) Color(0xFF29465F) else if (selectedTab == tab) Color(0xFF202D40) else Color.Transparent,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .border(
+                                if (tabFocused) 2.dp else 0.dp,
+                                if (tabFocused) Color(0xFF6CF2FF) else Color.Transparent,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { selectedTab = tab },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -1462,7 +1482,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     val gamepadOverridePrefs = remember(game.absolutePath) {
         context.getSharedPreferences("gamepad_map_override_${game.absolutePath.hashCode()}", Context.MODE_PRIVATE)
     }
-    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.22f).coerceIn(0.08f, 0.65f)) }
     val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
         "UP" -> KeyEvent.KEYCODE_DPAD_UP
@@ -1640,7 +1660,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 showGamepadMapping || showVideoLayoutSettings || showExitConfirm || toolbarExpanded
             val isPhysicalGameController = device != null &&
                 ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                    (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+                    (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                    (device.sources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD)
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
@@ -1960,13 +1981,13 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             TextButton(onClick = {
                                 controlMode = "thumb"
                                 controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
-                            }) { Text((if (controlMode == "thumb") "● " else "○ ") + "触摸摇杆") }
+                            }) { Text((if (controlMode == "thumb") "● " else "○ ") + "触摸滑动") }
                             TextButton(onClick = {
                                 controlMode = "physical"
                                 controlPrefs.edit().putString(layoutPrefix + "_control_mode", controlMode).apply()
-                            }) { Text((if (controlMode == "physical") "● " else "○ ") + "实体模拟按键") }
+                            }) { Text((if (controlMode == "physical") "● " else "○ ") + "屏幕十字键") }
                         }
-                        Text(if (controlMode == "physical") "实体风格十字方向键与凸起 A/B/C/D 按钮；A/B 按住连发，C/D 单次触发。" else "左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
+                        Text(if (controlMode == "physical") "屏幕固定十字方向键与凸起 A/B/C/D 按钮；可直接用手指操作，也可连接实体手柄。A/B 按住连发，C/D 单次触发。" else "左半屏为大面积触摸方向区：手指滑动控制角色。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
                         Text("全局透明度：" + (globalOpacity * 100).toInt() + "%")
                         Slider(
                             value = globalOpacity,
