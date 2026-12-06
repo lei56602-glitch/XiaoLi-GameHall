@@ -114,8 +114,6 @@ import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.GameEngineFacade
 import androidx.compose.ui.focus.focusGroup
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.foundation.focusable
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicInteger
@@ -719,7 +717,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().focusGroup().focusRestorer()
+                        Modifier.width(116.dp).fillMaxHeight().focusGroup()
                             .background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -861,7 +859,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
