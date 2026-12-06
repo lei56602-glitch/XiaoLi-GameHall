@@ -736,8 +736,15 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
                                     .then(if (tab == "游戏库") Modifier.focusRequester(mainTvFocusRequester) else Modifier)
                                     .onFocusChanged { tabFocused = it.isFocused }
-                                    .background(if (selectedTab == tab) Color(0xFF263B55) else if (tabFocused) Color(0xFF34445D) else Color.Transparent, RoundedCornerShape(14.dp))
-                                    .border(if (tabFocused) 1.5.dp else 0.dp, if (tabFocused) Color(0xFF53D8E8) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (tabFocused) Color(0xFF31536D) else if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .border(
+                                        if (tabFocused) 3.dp else 0.dp,
+                                        if (tabFocused) Color(0xFF7AF5FF) else Color.Transparent,
+                                        RoundedCornerShape(14.dp)
+                                    )
                                     .clickable {
                                         if (tab == "导入") {
                                             selectedTab = "游戏库"
