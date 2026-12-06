@@ -430,6 +430,30 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
+    // 游戏库目录持续巡检：下载导入之外，用户手动放入目录的 ROM 也会自动入库。
+    LaunchedEffect(directory, importingGames) {
+        while (true) {
+            val found = directory.listFiles()?.filter { file ->
+                file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
+                    runCatching {
+                        file.inputStream().use { input ->
+                            val h = ByteArray(4)
+                            input.read(h) == 4 && h[0] == 0x4E.toByte() &&
+                                h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
+                        }
+                    }.getOrDefault(false)
+            }.orEmpty()
+            if (!importingGames) {
+                found.forEach { file ->
+                    if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
+                        games.add(0, file)
+                    }
+                }
+            }
+            delay(1500)
+        }
+    }
+
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty() && !importingGames) {
             importingGames = true
