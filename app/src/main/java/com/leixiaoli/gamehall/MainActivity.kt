@@ -190,8 +190,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
                 }
             }
-            message = "本次选择 ${uris.size} 个文件，成功导入 $imported 个，跳过 $skipped 个" +
-                if (failures.isNotEmpty()) "（${failures.take(3).joinToString("；")}）" else ""
+            Toast.makeText(context, "导入完成：成功 $imported 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -248,13 +247,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("导入本地游戏文件", color = Color(0xFF9EAABD), fontSize = 12.sp, modifier = Modifier.weight(1f))
                                 Button(
-                                    onClick = {
-                                        runCatching {
-                                            selectedTab = "下载"
-                                        }.onFailure {
-                                            message = "未找到可打开网页的浏览器"
-                                        }
-                                    },
+                                    onClick = { selectedTab = "下载" },
                                     shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8)),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 7.dp)
