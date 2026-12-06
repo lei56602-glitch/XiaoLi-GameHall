@@ -1009,8 +1009,12 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         "START" -> KeyEvent.KEYCODE_BUTTON_START
         else -> KeyEvent.KEYCODE_BUTTON_SELECT
     }
-    fun mappedGamepadKey(target: String): Int =
-        gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    fun controllerProfileId(device: InputDevice?): String =
+        device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
+    fun mappedGamepadKey(target: String, descriptor: String = "default"): Int {
+        val scoped = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        return if (scoped != Int.MIN_VALUE) scoped else gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    }
     fun gamepadKeyLabel(target: String): String {
         val code = mappedGamepadKey(target)
         return if (code < 0) "未设置" else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
@@ -1112,21 +1116,26 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     DisposableEffect(game) {
         val axisKeys = listOf("AXIS_UP", "AXIS_DOWN", "AXIS_LEFT", "AXIS_RIGHT")
         fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
-        fun mappedAxisMapping(target: String): String = gamepadPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
-        GamepadInputRouter.keyListener = { keyCode, isDown ->
+        fun mappedAxisMapping(target: String, descriptor: String): String {
+            val scoped = if (descriptor == "default") null else gamepadPrefs.getString("device_${descriptor}_axis_${target}", null)
+            return scoped ?: gamepadPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
+        }
+        GamepadInputRouter.keyListener = null
+        GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
+            val descriptor = controllerProfileId(device)
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
-                    if (mappedGamepadKey(existing) == keyCode) {
-                        gamepadPrefs.edit().putInt("key_" + existing, -1).apply()
+                    if (mappedGamepadKey(existing, descriptor) == keyCode) {
+                        gamepadPrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
                     }
                 }
-                gamepadPrefs.edit().putInt("key_" + target, keyCode).apply()
+                gamepadPrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
                 learningGamepadTarget = null
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
             } else {
-                val target = gamepadTargets.firstOrNull { mappedGamepadKey(it) == keyCode }
+                val target = gamepadTargets.firstOrNull { mappedGamepadKey(it, descriptor) == keyCode }
                 if (target != null) {
                     val key = when (target) {
                         "A", "X" -> "PAD_A"
@@ -1140,12 +1149,14 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 } else false
             }
         }
-        GamepadInputRouter.axisListener = { rawX, rawY ->
+        GamepadInputRouter.axisListener = null
+        GamepadInputRouter.deviceAxisListener = { device, rawX, rawY ->
+            val descriptor = controllerProfileId(device)
             val x = rawX.coerceIn(-1f, 1f)
             val y = rawY.coerceIn(-1f, 1f)
             axisKeys.forEach { pressed[it] = false }
             listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target ->
-                val mapping = mappedAxisMapping(target)
+                val mapping = mappedAxisMapping(target, descriptor)
                 val active = when (mapping) {
                     "X-" -> x < -gamepadDeadzone
                     "X+" -> x > gamepadDeadzone
@@ -1161,6 +1172,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         onDispose {
             GamepadInputRouter.keyListener = null
             GamepadInputRouter.axisListener = null
+            GamepadInputRouter.deviceKeyListener = null
+            GamepadInputRouter.deviceAxisListener = null
             axisKeys.forEach { pressed[it] = false }
             update("PAD_A", false, 0)
             update("PAD_B", false, 0)
