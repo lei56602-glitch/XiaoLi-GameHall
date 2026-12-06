@@ -1658,10 +1658,6 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 keyCode == KeyEvent.KEYCODE_ENTER
             val uiOverlayNeedsFocus = showPauseMenu || showCheats || showControlSettings ||
                 showGamepadMapping || showVideoLayoutSettings || showExitConfirm || toolbarExpanded
-            val isPhysicalGameController = device != null &&
-                ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                    (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
-                    (device.sources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD)
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
@@ -1673,7 +1669,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 learningGamepadTarget = null
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
-            } else if (isDpadNavigationKey && (!isPhysicalGameController || uiOverlayNeedsFocus)) {
+            } else if (isDpadNavigationKey && uiOverlayNeedsFocus) {
                 // Let Android TV / keyboard focus move through pause, settings, cheat and confirmation dialogs.
                 false
             } else {
