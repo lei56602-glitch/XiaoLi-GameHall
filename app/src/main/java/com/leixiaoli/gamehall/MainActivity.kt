@@ -1117,7 +1117,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             PremiumTextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
                         }
                         Text("摇杆死区：${(gamepadDeadzone * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 13.sp)
-                        Slider(value = gamepadDeadzone, onValueChange = {
+                        PremiumSlider(value = gamepadDeadzone, onValueChange = {
                             gamepadDeadzone = it
                             gamepadSettingsPrefs.edit().putFloat("deadzone", it).apply()
                         }, valueRange = 0.08f..0.65f)
@@ -1281,7 +1281,7 @@ private fun GameDownloadPage(
                 sources.filterNot { it.builtIn }.forEach { source ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(source.name, color = Color(0xFFB8C5D6), modifier = Modifier.weight(1f), maxLines = 1, fontSize = 12.sp)
-                        Checkbox(checked = source.enabled, onCheckedChange = { enabled ->
+                        PremiumCheckbox(checked = source.enabled, onCheckedChange = { enabled ->
                             val index = sources.indexOfFirst { it.id == source.id }
                             if (index >= 0) {
                                 sources[index] = source.copy(enabled = enabled)
@@ -2041,7 +2041,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         }
                         Text(if (controlMode == "physical") "屏幕固定十字方向键与凸起 A/B/C/D 按钮；可直接用手指操作，也可连接实体手柄。A/B 按住连发，C/D 单次触发。" else "左半屏为大面积触摸方向区：手指滑动控制角色。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
                         Text("全局透明度：" + (globalOpacity * 100).toInt() + "%")
-                        Slider(
+                        PremiumSlider(
                             value = globalOpacity,
                             onValueChange = {
                                 globalOpacity = it
@@ -2050,7 +2050,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             valueRange = 0.15f..1f
                         )
                         Text("连发速度：" + turboRate + " 次/秒", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Slider(
+                        PremiumSlider(
                             value = turboRate.toFloat(),
                             onValueChange = {
                                 turboRate = it.toInt().coerceIn(5, 30)
@@ -2070,7 +2070,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (key == "JOYSTICK") "方向键" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
-                                Slider(
+                                PremiumSlider(
                                     value = value,
                                     onValueChange = {
                                         buttonScale[key] = it
@@ -2087,7 +2087,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             val value = buttonTouchScale[key] ?: 1.25f
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(key + " 范围", modifier = Modifier.width(82.dp), fontSize = 13.sp)
-                                Slider(
+                                PremiumSlider(
                                     value = value,
                                     onValueChange = {
                                         buttonTouchScale[key] = it
@@ -2191,7 +2191,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             PremiumTextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆灵敏度 / 死区：" + (gamepadDeadzone * 100).toInt() + "%", fontSize = 12.sp)
-                        Slider(
+                        PremiumSlider(
                             value = gamepadDeadzone,
                             onValueChange = {
                                 gamepadDeadzone = it
@@ -2228,19 +2228,19 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             }) { Text((if (videoLayoutMode == index) "● " else "○ ") + label) }
                         }
                         Text("画面缩放：" + (videoZoom * 100).toInt() + "%")
-                        Slider(value = videoZoom, onValueChange = {
+                        PremiumSlider(value = videoZoom, onValueChange = {
                             videoZoom = it
                             controlPrefs.edit().putFloat(layoutPrefix + "_video_zoom", it).apply()
                             applyVideoLayout()
                         }, valueRange = 0.5f..2f)
                         Text("水平位置：" + (videoOffsetX * 100).toInt() + "%")
-                        Slider(value = videoOffsetX, onValueChange = {
+                        PremiumSlider(value = videoOffsetX, onValueChange = {
                             videoOffsetX = it
                             controlPrefs.edit().putFloat(layoutPrefix + "_video_x", it).apply()
                             applyVideoLayout()
                         }, valueRange = -0.5f..0.5f)
                         Text("垂直位置：" + (videoOffsetY * 100).toInt() + "%")
-                        Slider(value = videoOffsetY, onValueChange = {
+                        PremiumSlider(value = videoOffsetY, onValueChange = {
                             videoOffsetY = it
                             controlPrefs.edit().putFloat(layoutPrefix + "_video_y", it).apply()
                             applyVideoLayout()
@@ -2333,7 +2333,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 Modifier.fillMaxWidth().background(Color(0xFFF1F4F8), RoundedCornerShape(10.dp)).padding(7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Checkbox(
+                                PremiumCheckbox(
                                     checked = entry.enabled,
                                     onCheckedChange = { checked ->
                                         cheatEntries[index] = entry.copy(enabled = checked)
@@ -2387,6 +2387,61 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         }
+    }
+}
+
+@Composable
+private fun PremiumSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .border(
+                if (focused) 2.dp else 0.dp,
+                if (focused) Color(0xFF64D2FF) else Color.Transparent,
+                RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    ) {
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            valueRange = valueRange,
+            steps = steps
+        )
+    }
+}
+
+@Composable
+private fun PremiumCheckbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .border(
+                if (focused) 2.dp else 0.dp,
+                if (focused) Color(0xFF64D2FF) else Color.Transparent,
+                RoundedCornerShape(9.dp)
+            )
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }
 
