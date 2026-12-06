@@ -38,7 +38,7 @@ object GamePlatformDetector {
                     count++
                     if (count > 10000) return@use false
                     if (!entry.isDirectory && entry.size != 0L) {
-                        if (entry.name.startsWith("/") || entry.name.split('/', '\\\\').any { it == ".." }) return@use false
+                        if (entry.name.startsWith("/") || entry.name.contains(92.toChar()) || entry.name.split('/').any { it == ".." }) return@use false
                         payload = true
                     }
                 }
