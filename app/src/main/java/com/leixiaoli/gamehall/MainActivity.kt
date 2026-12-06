@@ -984,6 +984,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var showControlSettings by remember { mutableStateOf(false) }
     var showGamepadMapping by remember { mutableStateOf(false) }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
@@ -1122,6 +1123,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         val axisKeys = listOf("AXIS_UP", "AXIS_DOWN", "AXIS_LEFT", "AXIS_RIGHT")
         fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
         fun mappedAxisMapping(target: String, descriptor: String): String {
+            val gameOverride = if (descriptor == "default") null else gamepadOverridePrefs.getString("device_${descriptor}_axis_${target}", null)
+            if (gameOverride != null) return gameOverride
             val scoped = if (descriptor == "default") null else gamepadPrefs.getString("device_${descriptor}_axis_${target}", null)
             return scoped ?: gamepadPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
         }
@@ -1159,6 +1162,17 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             val descriptor = controllerProfileId(device)
             val x = rawX.coerceIn(-1f, 1f)
             val y = rawY.coerceIn(-1f, 1f)
+            val learningTarget = learningGamepadAxisTarget
+            if (learningTarget != null) {
+                if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) >= 0.65f) {
+                    val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) "X" + if (x < 0f) "-" else "+"
+                        else "Y" + if (y < 0f) "-" else "+"
+                    gamepadOverridePrefs.edit().putString("device_${descriptor}_axis_${learningTarget}", mapping).apply()
+                    learningGamepadAxisTarget = null
+                    Toast.makeText(context, "本游戏摇杆方向已保存：$mapping", Toast.LENGTH_SHORT).show()
+                }
+                true
+            } else {
             axisKeys.forEach { pressed[it] = false }
             listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target ->
                 val mapping = mappedAxisMapping(target, descriptor)
@@ -1173,6 +1187,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             }
             update("AXIS_REFRESH", false, 0)
             true
+            }
         }
         onDispose {
             GamepadInputRouter.keyListener = null
@@ -1490,7 +1505,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 }
             }.distinct()
             AlertDialog(
-                onDismissRequest = { showGamepadMapping = false; learningGamepadTarget = null },
+                onDismissRequest = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null },
                 title = { Text("蓝牙 / USB 手柄映射") },
                 text = {
                     Column(
@@ -1515,14 +1530,23 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(gamepadKeyLabel(target), fontSize = 11.sp, color = Color(0xFF7B8798), modifier = Modifier.padding(end = 8.dp))
-                                TextButton(onClick = { learningGamepadTarget = target }) {
-                                    Text(if (learningGamepadTarget == target) "等待按键…" else "学习")
+                                if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
+                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                        Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
+                                    }
+                                }
+                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
                                 }
                             }
                         }
                         if (learningGamepadTarget != null) {
                             Text("正在等待输入：${learningGamepadTarget}。按下实体手柄按键即可完成。", color = Color(0xFF16834A), fontSize = 12.sp)
                             TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                        }
+                        if (learningGamepadAxisTarget != null) {
+                            Text("正在学习本游戏的「${learningGamepadAxisTarget}」摇杆方向，请推向目标方向并保持。", color = Color(0xFF16834A), fontSize = 12.sp)
+                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆灵敏度 / 死区：" + (gamepadDeadzone * 100).toInt() + "%", fontSize = 12.sp)
                         Slider(
@@ -1537,10 +1561,11 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         TextButton(onClick = {
                             gamepadOverridePrefs.edit().clear().apply()
                             learningGamepadTarget = null
+                            learningGamepadAxisTarget = null
                         }) { Text("清除本游戏映射覆盖") }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null }) { Text("完成") } }
+                confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null }) { Text("完成") } }
             )
         }
         if (showVideoLayoutSettings) {
