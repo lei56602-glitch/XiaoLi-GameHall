@@ -271,6 +271,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var pendingDownloadId by remember {
         mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
     }
+    // Keep Chromium alive while switching tabs so reopening Downloads does not recreate WebView.
+    var downloadWebView by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            downloadWebView?.let { view ->
+                runCatching { view.stopLoading() }
+                runCatching { view.destroy() }
+            }
+        }
+    }
     val downloadManager = remember {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     }
@@ -986,11 +996,15 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("游戏下载", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("返回游戏库", color = Color(0xFF24C8DA), fontSize = 13.sp,
-                                modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(8.dp))
+                            PremiumTextButton(onClick = { selectedTab = "游戏库" }) {
+                                Text("返回游戏库", color = Color(0xFF64D2FF), fontSize = 13.sp)
+                            }
                         }
                         GameDownloadPage(
                             url = GAME_DOWNLOAD_URL,
+                            cachedWebView = downloadWebView,
+                            onWebViewReady = { downloadWebView = it },
+                            activeDownloadId = pendingDownloadId,
                             onSelectFolder = { browserFolderPicker.launch(watchedDownloadTree) },
                             onDownloadStarted = { id ->
                                 pendingDownloadId = id
@@ -1040,14 +1054,15 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     color = Color(0xFF9BA8BC), fontSize = 12.sp
                                 )
                             }
-                            Text(
-                                if (eightDirectionMode) "八方向" else "四方向",
-                                color = Color(0xFF16C5D8), fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
+                            PremiumTextButton(
+                                onClick = {
                                     eightDirectionMode = !eightDirectionMode
                                     uiPrefs.edit().putBoolean("eight_direction_mode", eightDirectionMode).apply()
-                                }.padding(8.dp)
-                            )
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(if (eightDirectionMode) "八方向" else "四方向", color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
@@ -1198,6 +1213,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 @Composable
 private fun GameDownloadPage(
     url: String,
+    cachedWebView: WebView?,
+    onWebViewReady: (WebView) -> Unit,
+    activeDownloadId: Long?,
     onSelectFolder: () -> Unit,
     onDownloadStarted: (Long) -> Unit,
     onMessage: (String) -> Unit
@@ -1205,7 +1223,6 @@ private fun GameDownloadPage(
     val context = LocalContext.current.applicationContext
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     val largeScreen = context.resources.configuration.screenWidthDp >= 720
-    var activeDownloadId by remember { mutableStateOf<Long?>(null) }
     val sources = remember {
         mutableStateListOf<GameDownloadSource>().apply { addAll(GameDownloadSources.load(context)) }
     }
@@ -1385,7 +1402,7 @@ private fun GameDownloadPage(
                     .focusable()
                     .onFocusChanged { webViewFocused = it.isFocused },
                 factory = { viewContext ->
-                    WebView(viewContext).apply {
+                    cachedWebView ?: WebView(viewContext).apply {
                         setBackgroundColor(android.graphics.Color.rgb(28, 28, 30))
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -1430,6 +1447,7 @@ private fun GameDownloadPage(
                         }
                         tag = activeUrl
                         loadUrl(activeUrl)
+                        onWebViewReady(this)
                     }
                 },
                 update = { webView ->
