@@ -1,0 +1,30 @@
+Third-party data notices
+========================
+
+NES identification metadata
+----------------------------
+
+The NES CRC32/title metadata in nes_no_intro_crc.json and nes_crc.json is
+adapted from the Nintendo Entertainment System DAT metadata distributed by
+libretro/libretro-database:
+
+https://github.com/libretro/libretro-database
+
+The upstream repository licenses its database contents under the Creative
+Commons Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
+
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made for XiaoLi GameHall: selected NES CRC32/title records were
+extracted from DAT files, normalized to lowercase hexadecimal CRC32 keys,
+and converted to JSON for offline lookup. The original ROM files are not
+included or distributed by this application.
+
+Cover artwork
+-------------
+
+When available, cover artwork is fetched at runtime from the libretro
+thumbnails project. Artwork remains hosted remotely; copyrights and
+trademarks belong to their respective owners.
+
+https://github.com/libretro-thumbnails/Nintendo-Entertainment-System
