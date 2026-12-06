@@ -481,24 +481,34 @@ private fun GameDownloadPage(
                         val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
                             val localUri = Uri.parse(cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)))
-                            val fileName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: "game.nes"
+                            val suggestedName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: ("FC_" + System.currentTimeMillis() + ".nes")
+                            var temporary: File? = null
                             try {
-                                if (!fileName.endsWith(".nes", true)) error("只支持直接下载 .nes 游戏文件")
-                                val target = uniqueFile(gameDirectory, fileName)
+                                gameDirectory.mkdirs()
+                                temporary = File.createTempFile("incoming_", ".download", gameDirectory)
                                 context.contentResolver.openInputStream(localUri)?.use { input ->
-                                    target.outputStream().use { output -> input.copyTo(output) }
-                                } ?: error("无法读取下载文件")
-                                val valid = target.inputStream().use {
+                                    temporary.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("无法读取系统下载文件")
+                                val valid = temporary.inputStream().use {
                                     val header = ByteArray(4)
-                                    it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
+                                    it.read(header) == 4 &&
+                                        header[0] == 0x4E.toByte() &&
+                                        header[1] == 0x45.toByte() &&
+                                        header[2] == 0x53.toByte() &&
+                                        header[3] == 0x1A.toByte()
                                 }
-                                if (!valid) {
-                                    target.delete()
-                                    error("文件校验失败：下载内容不是有效的 NES 游戏")
+                                if (!valid) error("下载内容不是 NES 游戏文件（可能下载到网页或压缩包）")
+                                val targetName = normalizedNesFileName(suggestedName)
+                                val target = uniqueFile(gameDirectory, targetName)
+                                if (!temporary.renameTo(target)) {
+                                    temporary.copyTo(target, overwrite = false)
+                                    temporary.delete()
                                 }
+                                temporary = null
                                 manager.remove(id)
                                 onDownloaded(target)
                             } catch (e: Exception) {
+                                temporary?.delete()
                                 onMessage(e.localizedMessage ?: "下载文件处理失败")
                             }
                         } else if (status == DownloadManager.STATUS_FAILED) {
@@ -531,21 +541,18 @@ private fun GameDownloadPage(
                     } else {
                         runCatching {
                             val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                            if (!fileName.endsWith(".nes", true)) {
-                                onMessage("当前下载项不是 .nes 游戏文件")
-                            } else {
-                                val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                                    .setTitle(fileName)
-                                    .setDescription("小李游戏厅游戏文件")
-                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                    .setAllowedOverMetered(true)
-                                    .setAllowedOverRoaming(false)
-                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
-                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                                CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
-                                activeDownloadId = manager.enqueue(request)
-                                onMessage("已开始下载：$fileName")
-                            }
+                                .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                            val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                .setTitle(fileName)
+                                .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setAllowedOverMetered(true)
+                                .setAllowedOverRoaming(false)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                            CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
+                            activeDownloadId = manager.enqueue(request)
+                            onMessage("已开始下载：$fileName，完成后自动检查并加入游戏库")
                         }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
                     }
                 }
@@ -564,6 +571,13 @@ private fun cleanGameName(file: File): String {
 private fun queryName(context: Context, uri: Uri): String? =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+private fun normalizedNesFileName(name: String): String {
+    val leaf = name.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('\\')
+    val base = leaf.substringBeforeLast('.', leaf).trim().ifBlank { "FC_" + System.currentTimeMillis() }
+    val safeBase = base.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(100)
+    return "$safeBase.nes"
+}
 
 private fun uniqueFile(dir: File, name: String): File {
     val base = name.substringBeforeLast('.', name)
