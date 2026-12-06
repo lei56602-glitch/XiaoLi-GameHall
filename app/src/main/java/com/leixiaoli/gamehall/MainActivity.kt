@@ -1177,118 +1177,177 @@ private fun GameDownloadPage(
         GameDownloadSources.select(context, activeSource.id)
     }
 
+    var sourceManagementExpanded by remember { mutableStateOf(false) }
+    var webViewFocused by remember { mutableStateOf(false) }
+
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().background(Color(0xFF202735), RoundedCornerShape(14.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        // Compact source bar: keep the browser visible on short TV screens.
+        Row(
+            Modifier.fillMaxWidth()
+                .background(Color(0xFF202735), RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("游戏下载源", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                sources.forEach { source ->
-                    if (source.enabled) {
-                        TextButton(onClick = {
+            Text("下载源", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                sources.filter { it.enabled }.forEach { source ->
+                    val selected = selectedSourceId == source.id
+                    TextButton(
+                        onClick = {
                             selectedSourceId = source.id
                             GameDownloadSources.select(context, source.id)
-                        }) {
-                            Text((if (selectedSourceId == source.id) "● " else "○ ") + source.name,
-                                color = if (selectedSourceId == source.id) Color(0xFF55DCEB) else Color(0xFFCAD5E3),
-                                maxLines = 1)
-                        }
+                        },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            (if (selected) "● " else "○ ") + source.name,
+                            color = if (selected) Color(0xFF55DCEB) else Color(0xFFCAD5E3),
+                            maxLines = 1,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
-            sources.filterNot { it.builtIn }.forEach { source ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(source.name, color = Color(0xFFB8C5D6), modifier = Modifier.weight(1f), maxLines = 1)
-                    Checkbox(checked = source.enabled, onCheckedChange = { enabled ->
-                        val index = sources.indexOfFirst { it.id == source.id }
-                        if (index >= 0) {
-                            sources[index] = source.copy(enabled = enabled)
+            TextButton(
+                onClick = { sourceManagementExpanded = !sourceManagementExpanded },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) { Text(if (sourceManagementExpanded) "收起管理 ▲" else "管理下载源 ▼", color = Color(0xFF65DCEB), fontSize = 12.sp) }
+        }
+
+        if (sourceManagementExpanded) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Color(0xFF202735), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                sources.filterNot { it.builtIn }.forEach { source ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(source.name, color = Color(0xFFB8C5D6), modifier = Modifier.weight(1f), maxLines = 1, fontSize = 12.sp)
+                        Checkbox(checked = source.enabled, onCheckedChange = { enabled ->
+                            val index = sources.indexOfFirst { it.id == source.id }
+                            if (index >= 0) {
+                                sources[index] = source.copy(enabled = enabled)
+                                GameDownloadSources.save(context, sources.toList())
+                                if (!enabled && selectedSourceId == source.id) {
+                                    val fallback = sources.firstOrNull { it.enabled }
+                                    if (fallback != null) {
+                                        selectedSourceId = fallback.id
+                                        GameDownloadSources.select(context, fallback.id)
+                                    }
+                                }
+                            }
+                        })
+                        TextButton(onClick = {
+                            editingSourceId = source.id
+                            draftName = source.name
+                            draftUrl = source.url
+                            sourceError = null
+                        }) { Text("编辑", fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            sources.removeAll { it.id == source.id }
+                            if (selectedSourceId == source.id) {
+                                selectedSourceId = sources.firstOrNull { it.enabled }?.id ?: "builtin-default"
+                            }
                             GameDownloadSources.save(context, sources.toList())
-                        }
-                    })
-                    TextButton(onClick = {
-                        editingSourceId = source.id
-                        draftName = source.name
-                        draftUrl = source.url
-                        sourceError = null
-                    }) { Text("编辑") }
-                    TextButton(onClick = {
-                        sources.removeAll { it.id == source.id }
-                        if (selectedSourceId == source.id) selectedSourceId = "builtin-default"
-                        GameDownloadSources.save(context, sources.toList())
-                        GameDownloadSources.select(context, selectedSourceId)
-                    }) { Text("删除", color = Color(0xFFFF9A9A)) }
+                            GameDownloadSources.select(context, selectedSourceId)
+                        }) { Text("删除", color = Color(0xFFFF9A9A), fontSize = 12.sp) }
+                    }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draftName,
-                    onValueChange = { draftName = it },
-                    modifier = Modifier.weight(0.8f),
-                    singleLine = true,
-                    label = { Text("源名称") }
-                )
-                OutlinedTextField(
-                    value = draftUrl,
-                    onValueChange = { draftUrl = it },
-                    modifier = Modifier.weight(1.4f),
-                    singleLine = true,
-                    label = { Text("游戏下载网址（HTTP/HTTPS）") }
-                )
-            }
-            if (!sourceError.isNullOrBlank()) Text(sourceError!!, color = Color(0xFFFF9A9A), fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = {
-                    val name = draftName.trim().ifBlank { "自定义下载源" }.take(40)
-                    val address = draftUrl.trim()
-                    if (!GameDownloadSources.isValidUrl(address)) {
-                        sourceError = "网址格式不正确，请填写完整的 http:// 或 https:// 地址"
-                    } else {
-                        val id = editingSourceId
-                        if (id == null) {
-                            val source = GameDownloadSource(java.util.UUID.randomUUID().toString(), name, address)
-                            sources.add(source)
-                            selectedSourceId = source.id
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = draftName, onValueChange = { draftName = it },
+                        modifier = Modifier.weight(0.8f), singleLine = true, label = { Text("源名称") }
+                    )
+                    OutlinedTextField(
+                        value = draftUrl, onValueChange = { draftUrl = it },
+                        modifier = Modifier.weight(1.4f), singleLine = true,
+                        label = { Text("游戏下载网址（HTTP/HTTPS）") }
+                    )
+                }
+                if (!sourceError.isNullOrBlank()) Text(sourceError!!, color = Color(0xFFFF9A9A), fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        val name = draftName.trim().ifBlank { "自定义下载源" }.take(40)
+                        val address = draftUrl.trim()
+                        if (!GameDownloadSources.isValidUrl(address)) {
+                            sourceError = "网址格式不正确，请填写完整的 http:// 或 https:// 地址"
                         } else {
-                            val index = sources.indexOfFirst { it.id == id }
-                            if (index >= 0) sources[index] = sources[index].copy(name = name, url = address)
-                            selectedSourceId = id
+                            val id = editingSourceId
+                            if (id == null) {
+                                val source = GameDownloadSource(java.util.UUID.randomUUID().toString(), name, address)
+                                sources.add(source)
+                                selectedSourceId = source.id
+                            } else {
+                                val index = sources.indexOfFirst { it.id == id }
+                                if (index >= 0) sources[index] = sources[index].copy(name = name, url = address)
+                                selectedSourceId = id
+                            }
+                            GameDownloadSources.save(context, sources.toList())
+                            GameDownloadSources.select(context, selectedSourceId)
+                            draftName = ""
+                            draftUrl = ""
+                            editingSourceId = null
+                            sourceError = null
                         }
-                        GameDownloadSources.save(context, sources.toList())
-                        GameDownloadSources.select(context, selectedSourceId)
-                        draftName = ""
-                        draftUrl = ""
-                        editingSourceId = null
-                        sourceError = null
+                    }) { Text(if (editingSourceId == null) "添加下载源" else "保存修改") }
+                    if (editingSourceId != null) {
+                        TextButton(onClick = { editingSourceId = null; draftName = ""; draftUrl = ""; sourceError = null }) {
+                            Text("取消编辑")
+                        }
                     }
-                }) { Text(if (editingSourceId == null) "添加下载源" else "保存修改") }
-                if (editingSourceId != null) {
-                    TextButton(onClick = { editingSourceId = null; draftName = ""; draftUrl = ""; sourceError = null }) {
-                        Text("取消编辑")
-                    }
+                    TextButton(onClick = onSelectFolder) { Text("授权监测下载目录") }
                 }
-                TextButton(onClick = onSelectFolder) { Text("监测浏览器下载目录") }
+                Text(
+                    "网页下载完成后会自动校验并导入；浏览器下载目录需要先授权。",
+                    color = Color(0xFF98A7BB), fontSize = 11.sp
+                )
             }
-            Text(
-                "选中网址后会在下方打开。浏览器下载目录需由你授权；Android 的存储限制可能不允许授权系统 Download 根目录，可选择浏览器自己的子目录，或使用游戏库的手动导入。",
-                color = Color(0xFF98A7BB), fontSize = 11.sp
-            )
         }
 
         AndroidView(
-            modifier = Modifier.weight(1f).fillMaxWidth()
-                .background(Color(0xFF202735), RoundedCornerShape(16.dp)),
+            modifier = Modifier.weight(1f, fill = true).fillMaxWidth()
+                .background(Color(0xFF202735), RoundedCornerShape(12.dp))
+                .border(
+                    width = if (webViewFocused) 2.dp else 1.dp,
+                    color = if (webViewFocused) Color(0xFF53D8E8) else Color(0xFF34445A),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .onFocusChanged { webViewFocused = it.isFocused },
             factory = { viewContext ->
                 WebView(viewContext).apply {
+                    setBackgroundColor(android.graphics.Color.rgb(32, 39, 53))
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.textZoom = 100
+                    settings.defaultFontSize = 16
+                    settings.minimumFontSize = 12
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.setSupportMultipleWindows(false)
                     isFocusable = true
                     isFocusableInTouchMode = true
-                    webViewClient = WebViewClient()
+                    descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, pageUrl: String?) {
+                            super.onPageFinished(view, pageUrl)
+                            view.requestLayout()
+                        }
+                    }
                     webChromeClient = WebChromeClient()
                     setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
                         if (activeDownloadId != null) {
