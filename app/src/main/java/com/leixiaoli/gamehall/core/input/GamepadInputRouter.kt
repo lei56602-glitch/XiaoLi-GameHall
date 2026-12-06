@@ -33,8 +33,10 @@ object GamepadInputRouter {
             (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
             (deviceSources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
         if (!joystick) return false
-        val x = event.getAxisValue(MotionEvent.AXIS_X)
-        val y = event.getAxisValue(MotionEvent.AXIS_Y)
+        val stickX = event.getAxisValue(MotionEvent.AXIS_X)
+        val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val x = if (kotlin.math.abs(stickX) > 0.1f) stickX else event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val y = if (kotlin.math.abs(stickY) > 0.1f) stickY else event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         return axisListener?.invoke(x, y) ?: false
     }
 }
