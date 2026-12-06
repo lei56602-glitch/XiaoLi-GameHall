@@ -174,6 +174,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var renameGameDraft by remember { mutableStateOf("") }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
     val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
+    var controllerRefresh by remember { mutableStateOf(0) }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == "手柄设置") {
+            while (true) {
+                delay(1200)
+                controllerRefresh++
+            }
+        }
+    }
     val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
         "UP" -> KeyEvent.KEYCODE_DPAD_UP
@@ -258,6 +268,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
                             if (duplicate != null) {
                                 target.delete()
+                                gameQuery = ""
+                                selectedTab = "游戏库"
                                 Toast.makeText(context, "该游戏已在目录中，已跳过重复文件：${NesGameCatalog.identify(context, duplicate).displayName}", Toast.LENGTH_LONG).show()
                             } else {
                                 games.add(0, target)
@@ -334,6 +346,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
                     if (duplicate != null) {
                         target.delete()
+                        gameQuery = ""
+                        selectedTab = "游戏库"
                         Toast.makeText(context, "恢复下载：该游戏已存在，跳过重复文件", Toast.LENGTH_SHORT).show()
                     } else {
                         games.add(0, target)
@@ -598,6 +612,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                                 },
                                                 color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
                                             )
+                                            if (title == "未识别游戏") {
+                                                Text("原文件：${game.name}", color = Color(0xFF7F8BA0), fontSize = 10.sp, maxLines = 1)
+                                            }
                                         }
                                         TextButton(onClick = {
                                             renameGameFile = game
@@ -698,6 +715,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     }
                 }
                 "手柄设置" -> {
+                    val refreshToken = controllerRefresh
                     val connectedControllers = mutableListOf<android.view.InputDevice>()
                     for (deviceId: Int in android.view.InputDevice.getDeviceIds()) {
                         val controller: android.view.InputDevice? = android.view.InputDevice.getDevice(deviceId)
@@ -716,9 +734,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Text("蓝牙 / USB 手柄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             TextButton(onClick = { selectedTab = "设置"; learningGamepadTarget = null }) { Text("返回设置") }
                         }
-                        Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先在 Android 蓝牙设置中配对并连接，连接后返回此页面。" else
+                        Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先配对并连接，连接状态会自动刷新。" else
                             "已检测到：${connectedControllers.joinToString("、") { it.name }}",
                             color = if (connectedControllers.isEmpty()) Color(0xFFFFC36A) else Color(0xFF53E0A5), fontSize = 13.sp)
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                .onFailure { Toast.makeText(context, "无法打开系统蓝牙设置", Toast.LENGTH_SHORT).show() }
+                        }) { Text("打开系统蓝牙设置") }
                         Text("逐项点击「学习」，再按下手柄上对应的实体按键。方向键、动作键均可重新映射；映射保存在本机。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         gamepadTargets.forEach { target ->
                             Row(Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
@@ -737,7 +759,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Text("正在学习「${gamepadTargetLabel(learningGamepadTarget!!)}」，请按下实体手柄按键。", color = Color(0xFF53E0A5), fontSize = 13.sp)
                             TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
                         }
-                        Text("摇杆方向由 Android 标准摇杆轴读取；死区可在游戏运行时的手柄设置中调整。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        Text("摇杆死区：${(gamepadDeadzone * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                        Slider(value = gamepadDeadzone, onValueChange = {
+                            gamepadDeadzone = it
+                            gamepadSettingsPrefs.edit().putFloat("deadzone", it).apply()
+                        }, valueRange = 0.15f..0.85f)
+                        Text("摇杆方向由 Android 标准摇杆轴读取；死区越高，越能过滤轻微漂移。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         TextButton(onClick = {
                             gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
                             learningGamepadTarget = null
