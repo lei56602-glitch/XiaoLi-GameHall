@@ -1512,23 +1512,46 @@ private const val DOWN = 32
 private const val LEFT = 64
 private const val RIGHT = 128
 
-private data class CheatEntry(val name: String, val code: String, val enabled: Boolean = true)
+private data class CheatEntry(
+    val name: String,
+    val code: String,
+    val enabled: Boolean = true,
+    val source: String = "",
+    val romCrc32: String = "",
+    val verified: Boolean = false
+)
 
-private fun cheatFormatError(value: String): String? {
+private fun cheatCodeType(value: String): String? {
     val code = value.trim().uppercase()
-    val gameGenie = Regex("^[APZLGITYEOXUKSVN]{6}([APZLGITYEOXUKSVN]{2})?$")
     val rawRam = Regex("^[0-9A-F]{4}:[0-9A-F]{2}$")
     val rawCompare = Regex("^[0-9A-F]{4}\\?[0-9A-F]{2}:[0-9A-F]{2}$")
+    val gameGenie = Regex("^[APZLGITYEOXUKSVN]{6}([APZLGITYEOXUKSVN]{2})?$")
     val proActionReplay = Regex("^[0-9A-F]{8}$")
-    return if (gameGenie.matches(code) || rawRam.matches(code) || rawCompare.matches(code) || proActionReplay.matches(code)) null
-    else "格式不正确：Game Genie 为 6/8 位；PAR 为 8 位十六进制；RAM 码为 AAAA:VV 或 AAAA?CC:VV"
+    return when {
+        rawRam.matches(code) || rawCompare.matches(code) -> "RAM"
+        gameGenie.matches(code) -> "Game Genie"
+        proActionReplay.matches(code) -> "Pro Action Replay"
+        else -> null
+    }
 }
+
+private fun cheatFormatError(value: String): String? =
+    if (cheatCodeType(value) != null) null
+    else "FCEUmm 格式不匹配：Game Genie 6/8 位、PAR 8 位十六进制、RAM 为 AAAA:VV 或 AAAA?CC:VV"
 
 @Composable
 private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit: () -> Unit) {
     val context = LocalContext.current
     val engine = remember(game.absolutePath) { GameEngineFacade(context, game) }
     val isArcadeGame = game.extension.equals("zip", true)
+    var gameRomCrc32 by remember(game.absolutePath) { mutableStateOf<String?>(null) }
+    LaunchedEffect(game.absolutePath) {
+        if (!isArcadeGame) {
+            gameRomCrc32 = withContext(Dispatchers.IO) {
+                runCatching { NesGameCatalog.identify(context, game).crc32 }.getOrNull()
+            }
+        }
+    }
     val pressed = remember { mutableStateMapOf<String, Boolean>() }
     val oneShotHandler = remember(game.absolutePath) { Handler(Looper.getMainLooper()) }
     val oneShotHeld = remember(game.absolutePath) { mutableSetOf<String>() }
@@ -1623,6 +1646,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     val cheatEntries = remember { mutableStateListOf<CheatEntry>() }
     var cheatDraftName by remember { mutableStateOf("") }
     var cheatDraftCode by remember { mutableStateOf("") }
+    var cheatDraftSource by remember { mutableStateOf("") }
     var cheatDraftError by remember { mutableStateOf<String?>(null) }
     val cheatPrefs = remember { context.getSharedPreferences("game_cheats", Context.MODE_PRIVATE) }
     val cheatKey = remember(game.absolutePath) { game.absolutePath }
@@ -1854,7 +1878,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         cheatEntries.add(CheatEntry(
                             item.optString("name", "作弊码 " + (i + 1)),
                             item.optString("code", ""),
-                            item.optBoolean("enabled", true)
+                            item.optBoolean("enabled", true),
+                            item.optString("source", ""),
+                            item.optString("romCrc32", ""),
+                            item.optBoolean("verified", false)
                         ))
                     }
                 } catch (_: Exception) {
@@ -1867,11 +1894,18 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     cheatEntries.add(CheatEntry("作弊码 " + (index + 1), code, enabled == null || enabled.contains(index.toString())))
                 }
             }
-            engine.resetCheats()
-            cheatEntries.forEachIndexed { index, entry ->
-                if (entry.enabled && cheatFormatError(entry.code) == null) engine.setCheat(index, true, entry.code)
-            }
+
         } else error = engine.lastError().ifBlank { "游戏加载失败" }
+    }
+    LaunchedEffect(game.absolutePath, loaded, gameRomCrc32) {
+        if (!loaded || gameRomCrc32.isNullOrBlank() || isArcadeGame) return@LaunchedEffect
+        engine.resetCheats()
+        cheatEntries.forEachIndexed { index, entry ->
+            val versionMatches = entry.romCrc32.isNotBlank() && entry.romCrc32.equals(gameRomCrc32, true)
+            if (entry.enabled && versionMatches && entry.source.isNotBlank() && cheatFormatError(entry.code) == null) {
+                engine.setCheat(index, true, entry.code)
+            }
+        }
     }
     DisposableEffect(Unit) {
         onDispose { engine.setPaused(false); engine.setPad1(0); engine.setTurboMask(0); engine.unload() }
@@ -2304,11 +2338,12 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("支持两种格式：", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Game Genie：6 位或 8 位代码，只能使用 APZLGITYEOXUKSVN 字符", fontSize = 11.sp)
-                        Text("Pro Action Replay：8 位十六进制，例如 AAAAAAAA", fontSize = 11.sp)
-                        Text("RAM 地址码：AAAA:VV；带比较值：AAAA?CC:VV，均为十六进制", fontSize = 11.sp)
-                        Text("代码必须对应当前游戏及其版本。代码本身无法可靠推断作弊效果，请按来源填写名称。", fontSize = 11.sp, color = Color(0xFF778397))
+                        Text("FCEUmm 核心可识别的代码格式", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Game Genie：6/8 位，字符集 APZLGITYEOXUKSVN", fontSize = 11.sp)
+                        Text("Pro Action Replay：8 位十六进制，例如 12345678", fontSize = 11.sp)
+                        Text("RAM：AAAA:VV；比较值：AAAA?CC:VV（十六进制）", fontSize = 11.sp)
+                        Text("当前 ROM 文件 CRC32（含文件头）：$gameRomCrc32", fontSize = 11.sp, color = Color(0xFF64D2FF))
+                        Text("格式判断依据是 FCEUmm 的 retro_cheat_set / FCEUI_DecodePAR 解析规则。核心接口不返回游戏效果确认；格式通过不等于实际生效。", fontSize = 11.sp, color = Color(0xFFAEAEB2))
                         OutlinedTextField(
                             value = cheatDraftName,
                             onValueChange = { cheatDraftName = it },
@@ -2327,9 +2362,20 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             label = { Text("粘贴作弊码") },
                             placeholder = { Text("例如：XXXXXX 或 07FF:09") }
                         )
+                        OutlinedTextField(
+                            value = cheatDraftSource,
+                            onValueChange = { cheatDraftSource = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("代码来源（网址、攻略名称或版本说明）") }
+                        )
                         val currentError = cheatFormatError(cheatDraftCode)
                         if (cheatDraftCode.isNotBlank()) {
-                            Text(currentError ?: "格式检查通过", color = if (currentError == null) Color(0xFF16834A) else Color(0xFFCC4545), fontSize = 11.sp)
+                            Text(
+                                currentError ?: ("核心语法识别：" + cheatCodeType(cheatDraftCode) + " · 效果尚未验证"),
+                                color = if (currentError == null) Color(0xFF30D158) else Color(0xFFFF453A),
+                                fontSize = 11.sp
+                            )
                         }
                         PremiumButton(
                             onClick = {
@@ -2338,18 +2384,27 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                     if (cheatEntries.any { it.code.equals(code, true) }) {
                                         cheatDraftError = "这条代码已经添加过"
                                     } else {
-                                        cheatEntries.add(CheatEntry(
-                                            cheatDraftName.trim().ifBlank { "作弊码 " + (cheatEntries.size + 1) },
-                                            code,
-                                            true
-                                        ))
-                                        cheatDraftName = ""
-                                        cheatDraftCode = ""
-                                        cheatDraftError = null
+                                        if (gameRomCrc32.isNullOrBlank() || cheatDraftSource.isBlank()) {
+                                            cheatDraftError = "需要先取得 ROM CRC32，并填写代码来源"
+                                        } else {
+                                            cheatEntries.add(CheatEntry(
+                                                name = cheatDraftName.trim().ifBlank { "作弊码 " + (cheatEntries.size + 1) },
+                                                code = code,
+                                                enabled = true,
+                                                source = cheatDraftSource.trim(),
+                                                romCrc32 = gameRomCrc32!!,
+                                                verified = false
+                                            ))
+                                            cheatDraftName = ""
+                                            cheatDraftCode = ""
+                                            cheatDraftSource = ""
+                                            cheatDraftError = null
+                                        }
                                     }
                                 } else cheatDraftError = cheatFormatError(code)
                             },
-                            enabled = cheatDraftCode.isNotBlank() && currentError == null,
+                            enabled = cheatDraftCode.isNotBlank() && currentError == null &&
+                                cheatDraftSource.isNotBlank() && !gameRomCrc32.isNullOrBlank(),
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("＋ 添加到当前游戏") }
                         if (!cheatDraftError.isNullOrBlank()) {
@@ -2373,21 +2428,32 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.name, color = Color(0xFFF5F5F7), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(entry.code, color = Color(0xFFAEAEB2), fontSize = 11.sp)
+                                    Text("来源：" + entry.source.ifBlank { "未记录" }, color = Color(0xFF98989D), fontSize = 10.sp)
                                     val entryError = cheatFormatError(entry.code)
+                                    val versionMatches = entry.romCrc32.isNotBlank() && entry.romCrc32.equals(gameRomCrc32, true)
                                     Text(
                                         when {
-                                            entryError != null -> "格式错误 · 保存时会跳过"
-                                            entry.enabled -> "已勾选启用"
-                                            else -> "已停用"
+                                            entryError != null -> "核心格式错误 · 不会应用"
+                                            !versionMatches -> "ROM 版本未绑定或不匹配 · 不会应用"
+                                            entry.source.isBlank() -> "来源缺失 · 不会应用"
+                                            entry.verified -> "ROM 版本匹配 · 已标记实测有效"
+                                            else -> "ROM 版本匹配 · 格式可识别 · 效果未验证"
                                         },
-                                        color = if (entryError != null) Color(0xFFCC4545) else if (entry.enabled) Color(0xFF16834A) else Color(0xFF778397),
+                                        color = when {
+                                            entryError != null || (entry.romCrc32.isNotBlank() && !versionMatches) -> Color(0xFFFF453A)
+                                            entry.verified -> Color(0xFF30D158)
+                                            else -> Color(0xFFFF9F0A)
+                                        },
                                         fontSize = 10.sp
                                     )
+                                    PremiumTextButton(onClick = {
+                                        cheatEntries[index] = entry.copy(verified = !entry.verified)
+                                    }) { Text(if (entry.verified) "取消实测标记" else "标记实测有效") }
                                 }
                                 PremiumTextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
                             }
                         }
-                        Text("保存后会调用 FCEUmm 的 libretro 作弊接口；接口不返回效果确认，是否生效仍需在游戏内验证。", fontSize = 11.sp, color = Color(0xFF778397))
+                        Text("只有来源已记录且 ROM CRC32 匹配的条目才会提交到核心。旧记录未绑定版本时会保留显示，但不会自动应用。实测标记由使用者确认，不由格式检查代替。", fontSize = 11.sp, color = Color(0xFFAEAEB2))
                     }
                 },
                 confirmButton = {
@@ -2395,14 +2461,22 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         engine.resetCheats()
                         // FCEUmm 当前 libretro 实现会忽略 retro_cheat_set 的 enabled/index 参数；
                         // 因此先 reset，再只把启用且格式有效的条目重新提交，才能可靠实现单条停用。
-                        cheatEntries.filter { it.enabled && cheatFormatError(it.code) == null }
-                            .forEachIndexed { index, entry -> engine.setCheat(index, true, entry.code) }
+                        cheatEntries.filter {
+                            it.enabled &&
+                                it.source.isNotBlank() &&
+                                it.romCrc32.isNotBlank() &&
+                                it.romCrc32.equals(gameRomCrc32, true) &&
+                                cheatFormatError(it.code) == null
+                        }.forEachIndexed { index, entry -> engine.setCheat(index, true, entry.code) }
                         val json = JSONArray()
                         cheatEntries.forEach { entry ->
                             json.put(JSONObject()
                                 .put("name", entry.name)
                                 .put("code", entry.code)
-                                .put("enabled", entry.enabled))
+                                .put("enabled", entry.enabled)
+                                .put("source", entry.source)
+                                .put("romCrc32", entry.romCrc32)
+                                .put("verified", entry.verified))
                         }
                         cheatPrefs.edit()
                             .putString(cheatKey + "_entries", json.toString())
