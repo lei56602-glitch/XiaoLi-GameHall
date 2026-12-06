@@ -2185,6 +2185,24 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
 }
 
 @Composable
+private fun GameToolbarButton(label: String, color: Color = Color.White, onClick: () -> Unit) {
+    var focused by remember(label) { mutableStateOf(false) }
+    Text(
+        label,
+        color = color,
+        fontSize = 13.sp,
+        modifier = Modifier.height(44.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .background(if (focused) Color(0xCC25445A) else Color(0x66000000), RoundedCornerShape(9.dp))
+            .border(if (focused) 2.dp else 1.dp,
+                if (focused) Color(0xFF53D8E8) else Color(0x558CA4BF), RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        maxLines = 1
+    )
+}
+
+@Composable
 private fun ThumbDirectionArea(
     modifier: Modifier,
     opacity: Float = 1f,
