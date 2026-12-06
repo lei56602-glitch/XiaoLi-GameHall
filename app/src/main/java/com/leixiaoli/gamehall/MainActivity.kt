@@ -554,12 +554,29 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         val importedFiles = mutableListOf<Pair<File, NesGameIdentity>>()
                         var skipped = 0
+                        var installedBios = 0
                         val failures = mutableListOf<String>()
                         uris.forEach { uri ->
                             var createdFile: File? = null
                             try {
                                 val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
-                                if (!name.endsWith(".nes", true) && !name.endsWith(".zip", true)) {
+                                if (GamePlatformDetector.isKnownArcadeBios(name) && name.endsWith(".zip", true)) {
+                                    val biosName = normalizedGameFileName(name, true)
+                                    val biosTarget = File(directory, biosName)
+                                    createdFile = biosTarget
+                                    context.contentResolver.openInputStream(uri)?.use { input ->
+                                        biosTarget.outputStream().use { output -> input.copyTo(output) }
+                                    } ?: error("无法读取 BIOS 文件")
+                                    if (GamePlatformDetector.isValidZipArchive(biosTarget)) {
+                                        createdFile = null
+                                        installedBios++
+                                    } else {
+                                        biosTarget.delete()
+                                        createdFile = null
+                                        skipped++
+                                        failures.add("$name：BIOS ZIP 文件无效")
+                                    }
+                                } else if (!name.endsWith(".nes", true) && !name.endsWith(".zip", true)) {
                                     skipped++
                                     failures.add("$name：格式不支持")
                                 } else {
@@ -597,17 +614,17 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
                             }
                         }
-                        Triple(importedFiles, skipped, failures)
+                        Pair(Triple(importedFiles, skipped, failures), installedBios)
                     }
-                    result.first.forEach { (file, identity) ->
+                    result.first.first.forEach { (file, identity) ->
                         if (games.none { it.absolutePath == file.absolutePath }) games.add(file)
                         gameIdentityMap[file.absolutePath] = identity
                     }
-                    val imported = result.first.size
-                    val skipped = result.second
-                    Toast.makeText(context, "导入完成：成功 $imported 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
-                    if (result.third.isNotEmpty()) {
-                        Toast.makeText(context, result.third.take(3).joinToString("；"), Toast.LENGTH_LONG).show()
+                    val imported = result.first.first.size
+                    val skipped = result.first.second
+                    Toast.makeText(context, "导入完成：游戏 $imported 个，BIOS ${result.second} 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
+                    if (result.first.third.isNotEmpty()) {
+                        Toast.makeText(context, result.first.third.take(3).joinToString("；"), Toast.LENGTH_LONG).show()
                     }
                 } catch (e: Exception) {
                     Toast.makeText(context, e.localizedMessage ?: "导入过程异常中断", Toast.LENGTH_LONG).show()
