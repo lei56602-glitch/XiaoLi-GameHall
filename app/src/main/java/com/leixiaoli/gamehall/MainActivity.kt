@@ -91,7 +91,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -755,7 +754,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().focusGroup().focusRestorer(null)) {
+                Column(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
