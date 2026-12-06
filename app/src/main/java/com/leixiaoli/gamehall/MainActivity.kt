@@ -666,7 +666,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         val snapshot = games.filter { gameIdentityMap[it.absolutePath] == null }
         if (snapshot.isNotEmpty()) {
             val identities = withContext(Dispatchers.IO) {
-                snapshot.associate { file -> file.absolutePath to runCatching { NesGameCatalog.identify(context, file) }.getOrNull() }
+                snapshot.associate { file ->
+                    file.absolutePath to runCatching {
+                        NesGameCatalog.identify(context, file).let {
+                            if (file.extension.equals("zip", true)) it.copy(displayName = GamePlatformDetector.displayName(file)) else it
+                        }
+                    }.getOrNull()
+                }
             }
             identities.forEach { (path, identity) -> if (identity != null) gameIdentityMap[path] = identity }
         }
@@ -795,8 +801,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                             importScope.launch {
                                                 val found = withContext(Dispatchers.IO) {
                                                     directory.listFiles()?.filter { file ->
-                                                        file.isFile && file.extension.equals("nes", true) &&
-                                                            runCatching { file.inputStream().use { NesRomFormat.hasValidHeader(it) } }.getOrDefault(false)
+                                                        file.isFile && GamePlatformDetector.detect(file) != null
                                                     }.orEmpty()
                                                 }
                                                 if (!importingGames) {
@@ -862,7 +867,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             ) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
                                     val identity = gameIdentityMap[game.absolutePath]
-                                    val title = if (game.extension.equals("zip", true)) GamePlatformDetector.displayName(game)
+                                    val title = if (game.extension.equals("zip", true))
+                                        identity?.takeIf { it.manuallyNamed }?.displayName ?: GamePlatformDetector.displayName(game)
                                         else identity?.displayName ?: cleanGameName(game)
                                     val isTank = title.contains("坦克")
                                     var gameCardFocused by remember(game.absolutePath) { mutableStateOf(false) }
@@ -887,7 +893,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            GameCover(context, identity, title)
+                                            if (game.extension.equals("zip", true)) {
+                                                Text("ARCADE", color = Color(0xFFD7ECFF), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                            } else GameCover(context, identity, title)
                                         }
                                         Spacer(Modifier.width(14.dp))
                                         Column(Modifier.weight(1f)) {
@@ -902,6 +910,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                                         "已识别 · 英文原名"
                                                     identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
                                                     title == "未识别游戏" -> "未识别 · 可手动命名"
+                                                    game.extension.equals("zip", true) -> "街机 ROMset · MAME 2016 · ${game.length() / 1024} KB"
                                                     else -> "未匹配数据库 · FC / NES · ${game.length() / 1024} KB"
                                                 },
                                                 color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
