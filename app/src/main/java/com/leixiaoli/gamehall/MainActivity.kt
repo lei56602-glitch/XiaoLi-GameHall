@@ -838,10 +838,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Text("上 ${mappedAxisMapping("UP")}   下 ${mappedAxisMapping("DOWN")}   左 ${mappedAxisMapping("LEFT")}   右 ${mappedAxisMapping("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         Text("摇杆死区越高，越能过滤轻微漂移。方向键与摇杆映射分别保存。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         TextButton(onClick = {
-                            gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
-                            listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
-                            gamepadSettingsPrefs.all.keys.filter { it.startsWith("device_${selectedGamepadDescriptor}_") }.forEach { key ->
-                                gamepadSettingsPrefs.edit().remove(key).apply()
+                            if (selectedGamepadDescriptor == "default") {
+                                gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
+                                listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
+                            } else {
+                                gamepadSettingsPrefs.all.keys.filter { it.startsWith("device_${selectedGamepadDescriptor}_") }.forEach { key ->
+                                    gamepadSettingsPrefs.edit().remove(key).apply()
+                                }
                             }
                             learningGamepadTarget = null
                             learningGamepadAxisTarget = null
