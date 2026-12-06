@@ -17,12 +17,17 @@ object GamepadInputRouter {
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val source = event.source
         val deviceSources = event.device?.sources ?: 0
+        val directionalKey = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
         val controllerSource =
             (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
             (deviceSources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (deviceSources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
-            KeyEvent.isGamepadButton(event.keyCode)
+            KeyEvent.isGamepadButton(event.keyCode) ||
+            (directionalKey && (keyListener != null || deviceKeyListener != null))
         if (!controllerSource) return false
         val isDown = event.action == KeyEvent.ACTION_DOWN
         if (deviceKeyListener?.invoke(event.device, event.keyCode, isDown) == true) return true
