@@ -173,6 +173,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var renameGameFile by remember { mutableStateOf<File?>(null) }
     var renameGameDraft by remember { mutableStateOf("") }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
     val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
     var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     var controllerRefresh by remember { mutableStateOf(0) }
@@ -200,6 +201,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         else -> KeyEvent.KEYCODE_BUTTON_SELECT
     }
     fun mappedGamepadKey(target: String): Int = gamepadSettingsPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
+    fun mappedAxisMapping(target: String): String = gamepadSettingsPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
     fun gamepadTargetLabel(target: String): String = when(target) {
         "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
         "A" -> "A 键"; "B" -> "B 键"; "X" -> "X 键"; "Y" -> "Y 键"
@@ -213,7 +216,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     }
 
-    DisposableEffect(selectedTab, learningGamepadTarget, currentGame) {
+    DisposableEffect(selectedTab, learningGamepadTarget, learningGamepadAxisTarget, currentGame) {
         if (currentGame == null && selectedTab == "手柄设置") {
             GamepadInputRouter.keyListener = { keyCode, isDown ->
                 val target = learningGamepadTarget
@@ -229,9 +232,31 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     true
                 } else false
             }
+            GamepadInputRouter.axisListener = { rawX, rawY ->
+                val target = learningGamepadAxisTarget
+                if (target == null) false else {
+                    val x = rawX.coerceIn(-1f, 1f)
+                    val y = rawY.coerceIn(-1f, 1f)
+                    if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) < 0.65f) false
+                    else {
+                        val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) {
+                            "X" + if (x < 0f) "-" else "+"
+                        } else {
+                            "Y" + if (y < 0f) "-" else "+"
+                        }
+                        gamepadSettingsPrefs.edit().putString("axis_" + target, mapping).apply()
+                        learningGamepadAxisTarget = null
+                        Toast.makeText(context, "已学习摇杆：$mapping → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
+                        true
+                    }
+                }
+            }
         }
         onDispose {
-            if (currentGame == null && selectedTab == "手柄设置") GamepadInputRouter.keyListener = null
+            if (currentGame == null && selectedTab == "手柄设置") {
+                GamepadInputRouter.keyListener = null
+                GamepadInputRouter.axisListener = null
+            }
         }
     }
 
@@ -750,8 +775,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     Text(if (mappedGamepadKey(target) < 0) "未映射" else KeyEvent.keyCodeToString(mappedGamepadKey(target)).removePrefix("KEYCODE_"),
                                         color = Color(0xFF9BA8BC), fontSize = 11.sp)
                                 }
-                                TextButton(onClick = { learningGamepadTarget = target }) {
-                                    Text(if (learningGamepadTarget == target) "等待按键…" else "学习")
+                                if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
+                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                        Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
+                                    }
+                                }
+                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
                                 }
                             }
                         }
@@ -764,10 +794,20 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             gamepadDeadzone = it
                             gamepadSettingsPrefs.edit().putFloat("deadzone", it).apply()
                         }, valueRange = 0.15f..0.85f)
-                        Text("摇杆方向由 Android 标准摇杆轴读取；死区越高，越能过滤轻微漂移。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        if (learningGamepadAxisTarget != null) {
+                            Text("正在学习「${gamepadTargetLabel(learningGamepadAxisTarget!!)}」的摇杆方向，请将摇杆推向目标方向并保持。", color = Color(0xFF53E0A5), fontSize = 13.sp)
+                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
+                        }
+                        Text("摇杆方向映射：", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                        Text("上 ${mappedAxisMapping("UP")}   下 ${mappedAxisMapping("DOWN")}   左 ${mappedAxisMapping("LEFT")}   右 ${mappedAxisMapping("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        Text("摇杆死区越高，越能过滤轻微漂移。方向键与摇杆映射分别保存。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         TextButton(onClick = {
                             gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
+                            listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
                             learningGamepadTarget = null
+                            learningGamepadAxisTarget = null
+                            gamepadDeadzone = 0.55f
+                            gamepadSettingsPrefs.edit().putFloat("deadzone", 0.55f).apply()
                         }) { Text("恢复标准默认映射") }
                     }
                 }
@@ -1039,6 +1079,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
 
     DisposableEffect(game) {
         val axisKeys = listOf("AXIS_UP", "AXIS_DOWN", "AXIS_LEFT", "AXIS_RIGHT")
+        fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
+        fun mappedAxisMapping(target: String): String = gamepadPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
         GamepadInputRouter.keyListener = { keyCode, isDown ->
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
@@ -1070,10 +1112,17 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             val x = rawX.coerceIn(-1f, 1f)
             val y = rawY.coerceIn(-1f, 1f)
             axisKeys.forEach { pressed[it] = false }
-            if (x < -gamepadDeadzone) pressed["AXIS_LEFT"] = true
-            if (x > gamepadDeadzone) pressed["AXIS_RIGHT"] = true
-            if (y < -gamepadDeadzone) pressed["AXIS_UP"] = true
-            if (y > gamepadDeadzone) pressed["AXIS_DOWN"] = true
+            listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target ->
+                val mapping = mappedAxisMapping(target)
+                val active = when (mapping) {
+                    "X-" -> x < -gamepadDeadzone
+                    "X+" -> x > gamepadDeadzone
+                    "Y-" -> y < -gamepadDeadzone
+                    "Y+" -> y > gamepadDeadzone
+                    else -> false
+                }
+                pressed["AXIS_" + target] = active
+            }
             update("AXIS_REFRESH", false, 0)
             true
         }
