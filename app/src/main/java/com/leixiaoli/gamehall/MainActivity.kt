@@ -203,8 +203,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     }
 
-    DisposableEffect(selectedTab, learningGamepadTarget) {
-        if (selectedTab == "手柄设置") {
+    DisposableEffect(selectedTab, learningGamepadTarget, currentGame) {
+        if (currentGame == null && selectedTab == "手柄设置") {
             GamepadInputRouter.keyListener = { keyCode, isDown ->
                 val target = learningGamepadTarget
                 if (target != null && isDown) {
@@ -221,7 +221,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             }
         }
         onDispose {
-            if (selectedTab == "手柄设置") GamepadInputRouter.keyListener = null
+            if (currentGame == null && selectedTab == "手柄设置") GamepadInputRouter.keyListener = null
         }
     }
 
@@ -260,12 +260,17 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 temporary.delete()
                             }
                             temporary = null
-                            val existing = games.indexOfFirst { it.name.equals(target.name, true) }
-                            if (existing >= 0) games[existing] = target else games.add(0, target)
-                            gameQuery = ""
-                            selectedTab = "游戏库"
+                            val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
+                            if (duplicate != null) {
+                                target.delete()
+                                Toast.makeText(context, "该游戏已在目录中，已跳过重复文件：${NesGameCatalog.identify(context, duplicate).displayName}", Toast.LENGTH_LONG).show()
+                            } else {
+                                games.add(0, target)
+                                gameQuery = ""
+                                selectedTab = "游戏库"
+                                Toast.makeText(context, "下载完成，已识别并加入游戏库：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
+                            }
                             downloadManager.remove(id)
-                            Toast.makeText(context, "下载完成，已加入已导入游戏：${cleanGameName(target)}", Toast.LENGTH_LONG).show()
                         } catch (e: Exception) {
                             temporary?.delete()
                             Toast.makeText(context, e.localizedMessage ?: "下载文件处理失败", Toast.LENGTH_LONG).show()
@@ -301,7 +306,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     }.getOrDefault(false)
             }.orEmpty()
             found.forEach { file ->
-                if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
+                if (games.none { it.absolutePath == file.absolutePath || runCatching { NesGameCatalog.sameRom(it, file) }.getOrDefault(false) }) {
                     games.add(0, file)
                 }
             }
@@ -335,13 +340,19 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     val target = uniqueFile(directory, normalizedNesFileName(name))
                     if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
                     temp = null
-                    if (games.none { it.name.equals(target.name, true) }) games.add(0, target)
-                    gameQuery = ""
-                    selectedTab = "游戏库"
+                    val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
+                    if (duplicate != null) {
+                        target.delete()
+                        Toast.makeText(context, "恢复下载：该游戏已存在，跳过重复文件", Toast.LENGTH_SHORT).show()
+                    } else {
+                        games.add(0, target)
+                        gameQuery = ""
+                        selectedTab = "游戏库"
+                        Toast.makeText(context, "已恢复下载并识别游戏：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
+                    }
                     downloadManager.remove(id)
                     downloadPrefs.edit().remove("pending_id").apply()
                     pendingDownloadId = null
-                    Toast.makeText(context, "已恢复下载并加入游戏库：${cleanGameName(target)}", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     temp?.delete()
                     Toast.makeText(context, e.localizedMessage ?: "恢复下载处理失败", Toast.LENGTH_LONG).show()
@@ -379,8 +390,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             skipped++
                             failures.add("$name：文件头无效")
                         } else {
-                            games.add(target)
-                            imported++
+                            val duplicate = games.firstOrNull { runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
+                            if (duplicate != null) {
+                                target.delete()
+                                createdFile = null
+                                skipped++
+                                failures.add("$name：与已导入游戏内容相同，已跳过重复文件")
+                            } else {
+                                games.add(target)
+                                imported++
+                            }
                         }
                     }
                 } catch (e: Exception) {
