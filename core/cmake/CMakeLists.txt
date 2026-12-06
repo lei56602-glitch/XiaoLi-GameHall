@@ -156,3 +156,20 @@ target_link_libraries(nescore log android)
 
 # AGP's externalNativeBuild automatically picks up the .so from CMake's
 # build output — no manual LIBRARY_OUTPUT_DIRECTORY needed.
+
+
+# MAME 2016 is loaded dynamically through libretro at runtime. Keeping it in
+# a separate JNI bridge prevents any changes to the established FCEUmm target.
+add_library(arcadebridge SHARED
+    "${APP_JNI_DIR}/arcade_bridge.cpp"
+)
+target_include_directories(arcadebridge PRIVATE
+    "${FCEUMM_SRC}/drivers/libretro"
+)
+target_compile_options(arcadebridge PRIVATE
+    -O2
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+)
+target_link_libraries(arcadebridge log android dl)
