@@ -9,7 +9,8 @@ data class NesGameIdentity(
     val crc32: String,
     val databaseName: String?,
     val displayName: String,
-    val recognized: Boolean
+    val recognized: Boolean,
+    val manuallyNamed: Boolean = false
 )
 
 object NesGameCatalog {
@@ -67,7 +68,7 @@ object NesGameCatalog {
         val fallback = cleanFilename(file.nameWithoutExtension)
         val safeFallback = if (isUnreadable(fallback)) "未识别游戏" else fallback
         val display = custom.ifBlank { detected ?: safeFallback }
-        return NesGameIdentity(crcText, databaseName, display, databaseName != null || custom.isNotBlank())
+        return NesGameIdentity(crcText, databaseName, display, databaseName != null, custom.isNotBlank())
     }
 
     fun rename(context: Context, file: File, name: String): Boolean {
