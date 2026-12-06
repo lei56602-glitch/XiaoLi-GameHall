@@ -948,6 +948,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         TextButton(onClick = {
                             if (selectedGamepadDescriptor == "default") {
                                 gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
+                                listOf("key_X", "key_Y").forEach { legacyKey -> gamepadSettingsPrefs.edit().remove(legacyKey).apply() }
                                 listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
                             } else {
                                 gamepadSettingsPrefs.all.keys.filter { it.startsWith("device_${selectedGamepadDescriptor}_") }.forEach { key ->
