@@ -1663,7 +1663,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                 Text(
                                     when (target) {
                                         "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
-                                        "A" -> "游戏 A"; "B" -> "游戏 B"; "X" -> "游戏 X"; "Y" -> "游戏 Y"
+                                        "A" -> "面板 A（连发射击）"; "B" -> "面板 B（连发跳跃）"; "C" -> "面板 C（单发射击）"; "D" -> "面板 D（单次跳跃）"
                                         "L" -> "肩键 L"; "R" -> "肩键 R"; "START" -> "开始"; else -> "选择"
                                     },
                                     modifier = Modifier.weight(1f),
