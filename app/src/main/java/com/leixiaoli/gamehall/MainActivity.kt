@@ -247,7 +247,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             context.contentResolver.openInputStream(localUri)?.use { input ->
                                 temporary.outputStream().use { output -> input.copyTo(output) }
                             } ?: error("无法读取系统下载文件")
-                            val valid = temporary.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
+                            val valid = temporary.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
                             if (!valid) error("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
                             val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
                             if (!temporary.renameTo(target)) {
@@ -326,7 +326,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     context.contentResolver.openInputStream(localUri)?.use { input ->
                         temp.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("无法读取系统下载文件")
-                    val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
+                    val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
                     if (!valid) error("下载内容不是 NES 游戏文件")
                     val target = uniqueFile(directory, normalizedNesFileName(name))
                     if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
@@ -371,7 +371,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             target.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("无法读取文件")
-                        val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
+                        val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
                         if (!valid) {
                             target.delete()
                             createdFile = null
