@@ -27,4 +27,4 @@ When available, cover artwork is fetched at runtime from the libretro
 thumbnails project. Artwork remains hosted remotely; copyrights and
 trademarks belong to their respective owners.
 
-https://github.com/libretro-thumbnails/Nintendo-Entertainment-System
+https://github.com/libretro-thumbnails/libretro-thumbnails/tree/master/Nintendo%20-%20Nintendo%20Entertainment%20System
