@@ -696,6 +696,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                             Spacer(Modifier.height(5.dp))
                                             Text(
                                                 when {
+                                                    identity?.manuallyNamed == true && identity.databaseName != null ->
+                                                        "手动命名 · 原名：${identity.databaseName}"
+                                                    identity?.manuallyNamed == true -> "手动命名 · 未匹配数据库"
+                                                    identity?.recognized == true && identity.displayName.equals(identity.databaseName, ignoreCase = true) ->
+                                                        "已识别 · 英文原名"
                                                     identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
                                                     title == "未识别游戏" -> "未识别 · 可手动命名"
                                                     else -> "未匹配数据库 · FC / NES · ${game.length() / 1024} KB"
