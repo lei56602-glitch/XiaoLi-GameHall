@@ -11,6 +11,8 @@ import android.view.MotionEvent
 object GamepadInputRouter {
     @Volatile var keyListener: ((keyCode: Int, isDown: Boolean) -> Boolean)? = null
     @Volatile var axisListener: ((x: Float, y: Float) -> Boolean)? = null
+    @Volatile var deviceKeyListener: ((device: InputDevice?, keyCode: Int, isDown: Boolean) -> Boolean)? = null
+    @Volatile var deviceAxisListener: ((device: InputDevice?, x: Float, y: Float) -> Boolean)? = null
 
     fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val source = event.source
@@ -22,7 +24,9 @@ object GamepadInputRouter {
             (deviceSources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
             KeyEvent.isGamepadButton(event.keyCode)
         if (!controllerSource) return false
-        return keyListener?.invoke(event.keyCode, event.action == KeyEvent.ACTION_DOWN) ?: false
+        val isDown = event.action == KeyEvent.ACTION_DOWN
+        if (deviceKeyListener?.invoke(event.device, event.keyCode, isDown) == true) return true
+        return keyListener?.invoke(event.keyCode, isDown) ?: false
     }
 
     fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
@@ -37,6 +41,7 @@ object GamepadInputRouter {
         val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
         val x = if (kotlin.math.abs(stickX) > 0.1f) stickX else event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val y = if (kotlin.math.abs(stickY) > 0.1f) stickY else event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        if (deviceAxisListener?.invoke(event.device, x, y) == true) return true
         return axisListener?.invoke(x, y) ?: false
     }
 }
