@@ -771,8 +771,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
-                                    color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF8B96AA), fontSize = 22.sp)
+                                TabIcon(tab, selectedTab == tab)
                                 Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
                                     fontSize = if (largeScreen) 14.sp else 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
@@ -785,25 +784,34 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 var backFocused by remember { mutableStateOf(false) }
-                Text(
-                    "‹", color = Color.White, fontSize = 36.sp,
-                    modifier = Modifier.onFocusChanged { backFocused = it.isFocused }
-                        .background(if (backFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .border(if (backFocused) 2.dp else 0.dp, if (backFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .clickable { selectedTab = "游戏库" }.padding(horizontal = 10.dp)
-                )
+                Box(
+                    Modifier.size(46.dp)
+                        .onFocusChanged { backFocused = it.isFocused }
+                        .background(if (backFocused) Color(0xFF183B59) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .border(if (backFocused) 3.dp else 0.dp, if (backFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .clickable { selectedTab = "游戏库" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(Modifier.size(22.dp)) {
+                        val c = Color(0xFFF5F5F7)
+                        drawLine(c, Offset(size.width * .78f, size.height * .5f), Offset(size.width * .20f, size.height * .5f), 2.4.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(c, Offset(size.width * .20f, size.height * .5f), Offset(size.width * .48f, size.height * .22f), 2.4.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(c, Offset(size.width * .20f, size.height * .5f), Offset(size.width * .48f, size.height * .78f), 2.4.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                }
                 Text(
                     "小李游戏厅", color = Color.White, fontSize = 22.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                 )
                 var settingsFocused by remember { mutableStateOf(false) }
-                Text(
-                    "⚙", color = Color.White, fontSize = 26.sp,
-                    modifier = Modifier.onFocusChanged { settingsFocused = it.isFocused }
-                        .background(if (settingsFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .border(if (settingsFocused) 2.dp else 0.dp, if (settingsFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .clickable { selectedTab = "设置" }.padding(horizontal = 10.dp)
-                )
+                Box(
+                    Modifier.size(46.dp)
+                        .onFocusChanged { settingsFocused = it.isFocused }
+                        .background(if (settingsFocused) Color(0xFF183B59) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .border(if (settingsFocused) 3.dp else 0.dp, if (settingsFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .clickable { selectedTab = "设置" },
+                    contentAlignment = Alignment.Center
+                ) { TabIcon("设置", settingsFocused) }
             }
 
             when (selectedTab) {
@@ -2515,6 +2523,19 @@ private fun TabIcon(tab: String, selected: Boolean) {
         val x = size.width
         val y = size.height
         when (tab) {
+            "返回" -> {
+                drawLine(tint, Offset(x * .82f, y * .50f), Offset(x * .18f, y * .50f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .18f, y * .50f), Offset(x * .48f, y * .20f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .18f, y * .50f), Offset(x * .48f, y * .80f), sw, cap = StrokeCap.Round)
+            }
+            "导入" -> {
+                drawLine(tint, Offset(x * .5f, y * .12f), Offset(x * .5f, y * .68f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .27f, y * .40f), Offset(x * .5f, y * .16f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .73f, y * .40f), Offset(x * .5f, y * .16f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .16f, y * .80f), Offset(x * .84f, y * .80f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .16f, y * .80f), Offset(x * .16f, y * .66f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .84f, y * .80f), Offset(x * .84f, y * .66f), sw, cap = StrokeCap.Round)
+            }
             "游戏库" -> {
                 drawRoundRect(tint, Offset(x * .12f, y * .12f), androidx.compose.ui.geometry.Size(x * .76f, y * .76f),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(sw))
