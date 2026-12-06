@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -69,7 +70,7 @@ fun GameCover(context: Context, identity: NesGameIdentity?, title: String) {
         } else {
             androidx.compose.material3.Text(
                 title.take(2), color = Color(0xFFE9F2E8),
-                fontSize = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp)
+                fontSize = 24.sp
             )
         }
     }
