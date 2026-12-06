@@ -860,17 +860,29 @@ private fun ThumbDirectionArea(
     var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    // 用主轴/次轴比例识别直线与斜线；斜向进入阈值高于退出阈值，形成迟滞。
+    // 双轴独立识别：不再按角度把触控区域切成八个扇区。
+    // 主轴先确认直线方向；次轴达到更高门槛且比例足够时，才加入斜方向。
     fun classifyDirection(vector: Offset, previous: Set<String>): Set<String> {
         val ax = kotlin.math.abs(vector.x)
         val ay = kotlin.math.abs(vector.y)
         val major = maxOf(ax, ay)
-        if (major < 0.001f) return previous
-        val ratio = minOf(ax, ay) / major
+        val minor = minOf(ax, ay)
         val wasDiagonal = previous.size == 2
-        val diagonal = if (wasDiagonal) ratio >= 0.36f else ratio >= 0.58f
+
+        val primaryThreshold = if (previous.isEmpty()) 14f * density else 8f * density
+        if (major < primaryThreshold) return emptySet()
+
+        val ratio = minor / major.coerceAtLeast(1f)
+        val diagonal = if (wasDiagonal) {
+            // 已经进入斜方向后，允许更大的比例波动，避免斜方向抖动闪烁。
+            ratio >= 0.42f && minor >= 8f * density
+        } else {
+            // 新进入斜方向需要更明确的次轴位移，保护上下左右直线操作。
+            ratio >= 0.58f && minor >= 18f * density
+        }
+
         return buildSet {
-            if (diagonal || ax > ay) {
+            if (diagonal || ax >= ay) {
                 if (vector.x < 0f) add("LEFT") else if (vector.x > 0f) add("RIGHT")
             }
             if (diagonal || ay > ax) {
@@ -885,19 +897,10 @@ private fun ThumbDirectionArea(
             val pointerId = down.id
             var anchor = down.position
             var sent = emptySet<String>()
-            var gestureMode = false
             var current = down.position
-
-            // 落点只提供初始方向；中心区域作为容错区，避免轻微偏按立即触发错误方向。
-            fun directionsAt(position: Offset): Set<String> {
-                val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                val delta = Offset(
-                    (position.x - center.x) / (size.width * 0.5f).coerceAtLeast(1f),
-                    (position.y - center.y) / (size.height * 0.5f).coerceAtLeast(1f)
-                )
-                if (kotlin.math.hypot(delta.x, delta.y) < 0.18f) return emptySet()
-                return classifyDirection(delta, sent)
-            }
+            var filteredIntent = Offset.Zero
+            var hasIntentSample = false
+            val maxRadius = 112.dp.toPx()
 
             fun publish(next: Set<String>) {
                 (sent - next).forEach { onDirection(it, false) }
@@ -907,9 +910,11 @@ private fun ThumbDirectionArea(
             }
 
             try {
+                // 按下位置只记录为本次手势原点，不再根据它在左半屏的位置猜方向。
                 fingerPosition = down.position
-                publish(directionsAt(down.position))
+                publish(emptySet())
                 down.consume()
+
                 while (true) {
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == pointerId } ?: break
@@ -917,32 +922,37 @@ private fun ThumbDirectionArea(
                         change.consume()
                         break
                     }
+
                     current = change.position
                     fingerPosition = current
-                    val drag = current - anchor
-                    val dragDistance = kotlin.math.hypot(drag.x, drag.y)
+                    var intent = current - anchor
+                    val distance = kotlin.math.hypot(intent.x, intent.y)
 
-                    // 明确滑动后，以轨迹作为主要意图；微小位移仍按落点识别，避免误操作。
-                    if (!gestureMode && dragDistance >= 22f * density) {
-                        gestureMode = true
-                    }
-
-                    if (gestureMode) {
-                        var intent = drag
-                        val maxRadius = 112.dp.toPx()
-                        val distance = kotlin.math.hypot(intent.x, intent.y)
-                        if (distance > maxRadius) {
-                            val shift = intent * ((distance - maxRadius * 0.55f) / distance)
-                            anchor += shift
-                            intent = current - anchor
-                        }
-                        publish(classifyDirection(intent, sent))
+                    // 长距离拖动时缓慢前移参考点，避免向量无限增大或失去反向操作空间。
+                    if (distance > maxRadius) {
+                        val shiftDistance = distance - maxRadius * 0.55f
+                        anchor += intent * (shiftDistance / distance)
+                        intent = current - anchor
+                        filteredIntent = intent
+                        hasIntentSample = true
                     } else {
-                        publish(directionsAt(current))
+                        // 短窗口轨迹滤波：保留快速响应，同时抑制单帧坐标抖动。
+                        filteredIntent = if (hasIntentSample) {
+                            Offset(
+                                filteredIntent.x * 0.25f + intent.x * 0.75f,
+                                filteredIntent.y * 0.25f + intent.y * 0.75f
+                            )
+                        } else {
+                            hasIntentSample = true
+                            intent
+                        }
                     }
+
+                    publish(classifyDirection(filteredIntent, sent))
                     change.consume()
                 }
             } finally {
+                // 无论正常抬手还是手势中断，都释放本次手指按住的全部方向。
                 publish(emptySet())
                 fingerPosition = null
             }
@@ -979,7 +989,6 @@ private fun ThumbDirectionArea(
         }
     }
 }
-
 @Composable
 private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
