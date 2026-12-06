@@ -12,7 +12,7 @@ enum class GamePlatform { NES, ARCADE }
  */
 object GamePlatformDetector {
     fun detect(file: File): GamePlatform? = when (file.extension.lowercase()) {
-        "nes" -> if (runCatching { NesRomFormat.hasValidHeader(file.inputStream()) }.getOrDefault(false)) {
+        "nes" -> if (runCatching { file.inputStream().use { NesRomFormat.hasValidHeader(it) } }.getOrDefault(false)) {
             GamePlatform.NES
         } else null
         "zip" -> if (isArcadeRomSet(file)) GamePlatform.ARCADE else null
@@ -20,7 +20,7 @@ object GamePlatformDetector {
     }
 
     fun isKnownArcadeBios(fileName: String): Boolean =
-        fileName.substringAfterLast('/').substringAfterLast('.').lowercase() in
+        fileName.substringAfterLast('/').substringBeforeLast('.', fileName).lowercase() in
             setOf("pgm", "neogeo", "qsound", "cps2", "cps3", "ym2610", "ym2203", "ym2608")
 
     fun isArcadeRomSet(file: File): Boolean {
