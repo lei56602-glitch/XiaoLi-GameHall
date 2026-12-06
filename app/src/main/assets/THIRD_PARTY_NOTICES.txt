@@ -23,8 +23,9 @@ included or distributed by this application.
 Cover artwork
 -------------
 
-When available, cover artwork is fetched at runtime from the libretro
-thumbnails project. Artwork remains hosted remotely; copyrights and
-trademarks belong to their respective owners.
+The filename index in nes_cover_index.json is derived from the NES box-art
+file listing in the libretro-thumbnails project. The application fetches
+image bytes at runtime; artwork is not bundled in the APK. Copyrights and
+trademarks in the artwork belong to their respective owners.
 
-https://github.com/libretro-thumbnails/libretro-thumbnails/tree/master/Nintendo%20-%20Nintendo%20Entertainment%20System
+https://github.com/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System
