@@ -508,15 +508,20 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
-                        listOf("游戏库", "下载", "存档", "手柄设置", "设置").forEach { tab ->
+                        listOf("游戏库", "导入", "下载", "存档", "手柄设置", "设置").forEach { tab ->
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
                                     .background(if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent, RoundedCornerShape(14.dp))
-                                    .clickable { selectedTab = tab },
+                                    .clickable {
+                                        if (tab == "导入") {
+                                            selectedTab = "游戏库"
+                                            importer.launch(arrayOf("*/*"))
+                                        } else selectedTab = tab
+                                    },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Text(when(tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
+                                Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                                     color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
                                 Text(if (tab == "手柄设置") "手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
                                     fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
@@ -650,8 +655,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                             Text(
                                                 when {
                                                     identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
-                                                    title == "未识别游戏" -> "等待识别 · 可手动命名"
-                                                    else -> "FC / NES · ${game.length() / 1024} KB"
+                                                    title == "未识别游戏" -> "未识别 · 可手动命名"
+                                                    else -> "未匹配数据库 · FC / NES · ${game.length() / 1024} KB"
                                                 },
                                                 color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
                                             )
