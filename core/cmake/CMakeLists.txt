@@ -166,6 +166,7 @@ add_library(arcadebridge SHARED
 )
 target_include_directories(arcadebridge PRIVATE
     "${FCEUMM_SRC}/drivers/libretro"
+    "${LIBRETRO_COMM}/include"
 )
 target_compile_options(arcadebridge PRIVATE
     -O2
