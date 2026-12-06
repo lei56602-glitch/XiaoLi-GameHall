@@ -46,6 +46,21 @@ jobs:
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
           sdkmanager --list_installed
 
+      - name: Fetch official MAME 2016 Android ARM64 core
+        run: |
+          CORE_DIR="app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$CORE_DIR" /tmp/mame2016-core
+          curl -fL --retry 4 --retry-delay 2 \
+            "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mame2016_libretro_android.so.zip" \
+            -o /tmp/mame2016-core.zip
+          unzip -q /tmp/mame2016-core.zip -d /tmp/mame2016-core
+          CORE_FILE="$(find /tmp/mame2016-core -type f -name 'mame2016_libretro_android.so' | head -n 1)"
+          test -n "$CORE_FILE"
+          cp "$CORE_FILE" "$CORE_DIR/libmame2016_libretro_android.so"
+          test -s "$CORE_DIR/libmame2016_libretro_android.so"
+          readelf -h "$CORE_DIR/libmame2016_libretro_android.so" | grep -E 'AArch64|ARM aarch64'
+          sha256sum "$CORE_DIR/libmame2016_libretro_android.so"
+
       # Preserve the debug signing identity between Actions runs so updates install over the previous APK.
       - name: Restore persistent debug keystore
         uses: actions/cache@v4
