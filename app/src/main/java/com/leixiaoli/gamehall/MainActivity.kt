@@ -90,6 +90,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -565,9 +566,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     ) {
                         Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
                         listOf("游戏库", "导入", "下载", "存档", "手柄设置", "设置").forEach { tab ->
+                            var tabFocused by remember(tab) { mutableStateOf(false) }
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
-                                    .background(if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .onFocusChanged { tabFocused = it.isFocused }
+                                    .background(if (selectedTab == tab) Color(0xFF263B55) else if (tabFocused) Color(0xFF34445D) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .border(if (tabFocused) 1.5.dp else 0.dp, if (tabFocused) Color(0xFF53D8E8) else Color.Transparent, RoundedCornerShape(14.dp))
                                     .clickable {
                                         if (tab == "导入") {
                                             selectedTab = "游戏库"
@@ -705,11 +709,13 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     val identity = gameIdentityMap[game.absolutePath]
                                     val title = identity?.displayName ?: cleanGameName(game)
                                     val isTank = title.contains("坦克")
+                                    var gameCardFocused by remember(game.absolutePath) { mutableStateOf(false) }
                                     Row(
                                         Modifier.fillMaxWidth()
+                                            .onFocusChanged { gameCardFocused = it.isFocused }
                                             .shadow(10.dp, RoundedCornerShape(20.dp))
                                             .background(Brush.linearGradient(listOf(Color(0xB83B465B), Color(0xA8212939))), RoundedCornerShape(20.dp))
-                                            .border(1.dp, Color(0x33D8E5FF), RoundedCornerShape(20.dp))
+                                            .border(if (gameCardFocused) 2.dp else 1.dp, if (gameCardFocused) Color(0xFF53D8E8) else Color(0x33D8E5FF), RoundedCornerShape(20.dp))
                                             .clickable { currentGame = game }
                                             .padding(horizontal = 16.dp, vertical = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically
