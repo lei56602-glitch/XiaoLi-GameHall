@@ -737,25 +737,25 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().focusGroup()
-                            .background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+                        Modifier.width(148.dp).fillMaxHeight().focusGroup()
+                            .background(Color(0xFF111113)).verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+                        Text("小李游戏厅", color = Color(0xFFF5F5F7), fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 16.dp))
                         listOf("游戏库", "导入", "下载", "存档", "手柄设置", "设置").forEach { tab ->
                             var tabFocused by remember(tab) { mutableStateOf(false) }
                             Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
+                                Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(72.dp)
                                     .then(if (tab == "游戏库") Modifier.focusRequester(mainTvFocusRequester) else Modifier)
                                     .onFocusChanged { tabFocused = it.isFocused }
                                     .background(
-                                        if (tabFocused) Color(0xFF31536D) else if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent,
+                                        if (tabFocused) Color(0xFF183B59) else if (selectedTab == tab) Color(0xFF242426) else Color.Transparent,
                                         RoundedCornerShape(14.dp)
                                     )
                                     .border(
                                         if (tabFocused) 3.dp else 0.dp,
-                                        if (tabFocused) Color(0xFF7AF5FF) else Color.Transparent,
+                                        if (tabFocused) Color(0xFF64D2FF) else Color.Transparent,
                                         RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
@@ -1148,7 +1148,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             }
 
             if (!wideLayout) Row(
-                Modifier.fillMaxWidth().height(66.dp).background(Color(0xFF171E2C)).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().height(72.dp).background(Color(0xFF111113)).padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1158,23 +1158,19 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Modifier.weight(1f).fillMaxHeight()
                             .onFocusChanged { tabFocused = it.isFocused }
                             .background(
-                                if (tabFocused) Color(0xFF29465F) else if (selectedTab == tab) Color(0xFF202D40) else Color.Transparent,
+                                if (tabFocused) Color(0xFF183B59) else if (selectedTab == tab) Color(0xFF242426) else Color.Transparent,
                                 RoundedCornerShape(12.dp)
                             )
                             .border(
                                 if (tabFocused) 2.dp else 0.dp,
-                                if (tabFocused) Color(0xFF6CF2FF) else Color.Transparent,
+                                if (tabFocused) Color(0xFF64D2FF) else Color.Transparent,
                                 RoundedCornerShape(12.dp)
                             )
                             .clickable { selectedTab = tab },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text(
-                            when (tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
-                            color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA),
-                            fontSize = 22.sp
-                        )
+                        TabIcon(tab, selectedTab == tab)
                         Text(
                             tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
                             fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
@@ -2386,6 +2382,57 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 }
             )
         }
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(tab: String, selected: Boolean) {
+    val tint = if (selected) Color(0xFF64D2FF) else Color(0xFF98989D)
+    Canvas(Modifier.size(23.dp)) {
+        val sw = 1.9.dp.toPx()
+        val x = size.width
+        val y = size.height
+        when (tab) {
+            "游戏库" -> {
+                drawRoundRect(tint, Offset(x * .12f, y * .12f), androidx.compose.ui.geometry.Size(x * .76f, y * .76f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(sw))
+                drawLine(tint, Offset(x * .12f, y * .40f), Offset(x * .88f, y * .40f), sw)
+                drawLine(tint, Offset(x * .40f, y * .12f), Offset(x * .40f, y * .88f), sw)
+            }
+            "下载" -> {
+                drawLine(tint, Offset(x * .5f, y * .08f), Offset(x * .5f, y * .62f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .27f, y * .40f), Offset(x * .5f, y * .64f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .73f, y * .40f), Offset(x * .5f, y * .64f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .16f, y * .78f), Offset(x * .84f, y * .78f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .16f, y * .78f), Offset(x * .16f, y * .64f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .84f, y * .78f), Offset(x * .84f, y * .64f), sw, cap = StrokeCap.Round)
+            }
+            "存档" -> {
+                drawRoundRect(tint, Offset(x * .16f, y * .10f), androidx.compose.ui.geometry.Size(x * .68f, y * .80f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = Stroke(sw))
+                drawLine(tint, Offset(x * .30f, y * .34f), Offset(x * .70f, y * .34f), sw)
+                drawLine(tint, Offset(x * .30f, y * .52f), Offset(x * .70f, y * .52f), sw)
+                drawLine(tint, Offset(x * .30f, y * .70f), Offset(x * .60f, y * .70f), sw)
+            }
+            "手柄设置" -> {
+                drawRoundRect(tint, Offset(x * .08f, y * .25f), androidx.compose.ui.geometry.Size(x * .84f, y * .52f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()), style = Stroke(sw))
+                drawLine(tint, Offset(x * .25f, y * .50f), Offset(x * .47f, y * .50f), sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(x * .36f, y * .39f), Offset(x * .36f, y * .61f), sw, cap = StrokeCap.Round)
+                drawCircle(tint, x * .045f, Offset(x * .68f, y * .46f))
+                drawCircle(tint, x * .045f, Offset(x * .79f, y * .56f))
+            }
+            else -> {
+                drawCircle(tint, x * .30f, Offset(x * .5f, y * .5f), style = Stroke(sw))
+                drawCircle(tint, x * .08f, Offset(x * .5f, y * .5f))
+                for (i in 0 until 8) {
+                    val angle = i * (Math.PI / 4.0)
+                    val inner = Offset((x * (.38f * kotlin.math.cos(angle) + .5)).toFloat(), (y * (.38f * kotlin.math.sin(angle) + .5)).toFloat())
+                    val outer = Offset((x * (.48f * kotlin.math.cos(angle) + .5)).toFloat(), (y * (.48f * kotlin.math.sin(angle) + .5)).toFloat())
+                    drawLine(tint, inner, outer, sw, cap = StrokeCap.Round)
+                }
+            }
         }
     }
 }
