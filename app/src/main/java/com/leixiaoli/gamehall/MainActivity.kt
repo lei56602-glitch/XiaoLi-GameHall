@@ -77,6 +77,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -167,6 +169,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var currentGame by remember { mutableStateOf<File?>(null) }
     var gameQuery by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf("游戏库") }
+    val gameIdentityMap = remember { mutableStateMapOf<String, NesGameIdentity>() }
+    var renameGameFile by remember { mutableStateOf<File?>(null) }
+    var renameGameDraft by remember { mutableStateOf("") }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
     val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
     val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
@@ -388,11 +393,45 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
+    LaunchedEffect(games.size) {
+        val snapshot = games.toList()
+        val identities = withContext(Dispatchers.IO) {
+            snapshot.associate { file -> file.absolutePath to runCatching { NesGameCatalog.identify(context, file) }.getOrNull() }
+        }
+        identities.forEach { (path, identity) -> if (identity != null) gameIdentityMap[path] = identity }
+    }
+
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
     val uiPrefs = remember { context.getSharedPreferences("game_hall_ui", Context.MODE_PRIVATE) }
 
     var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
+
+    if (renameGameFile != null) {
+        AlertDialog(
+            onDismissRequest = { renameGameFile = null },
+            title = { Text("修改游戏名称") },
+            text = {
+                OutlinedTextField(
+                    value = renameGameDraft,
+                    onValueChange = { renameGameDraft = it },
+                    singleLine = true,
+                    label = { Text("游戏名称") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val file = renameGameFile
+                    if (file != null && NesGameCatalog.rename(context, file, renameGameDraft)) {
+                        gameIdentityMap[file.absolutePath] = NesGameCatalog.identify(context, file)
+                        Toast.makeText(context, "游戏名称已保存", Toast.LENGTH_SHORT).show()
+                    }
+                    renameGameFile = null
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renameGameFile = null }) { Text("取消") } }
+        )
+    }
 
     if (currentGame == null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -497,7 +536,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             fontSize = 18.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
                         )
-                        val filteredGames = games.filter { cleanGameName(it).contains(gameQuery.trim(), ignoreCase = true) }
+                        val filteredGames = games.filter {
+                            (gameIdentityMap[it.absolutePath]?.displayName ?: cleanGameName(it))
+                                .contains(gameQuery.trim(), ignoreCase = true)
+                        }
                         if (filteredGames.isEmpty()) {
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 Text(
@@ -512,7 +554,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
-                                    val title = cleanGameName(game)
+                                    val identity = gameIdentityMap[game.absolutePath]
+                                    val title = identity?.displayName ?: cleanGameName(game)
                                     val isTank = title.contains("坦克")
                                     Row(
                                         Modifier.fillMaxWidth()
@@ -540,8 +583,19 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         Column(Modifier.weight(1f)) {
                                             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                             Spacer(Modifier.height(5.dp))
-                                            Text(if (isTank) "经典街机版" else "FC / NES 游戏", color = Color(0xFFAAB5C7), fontSize = 13.sp)
+                                            Text(
+                                                when {
+                                                    identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
+                                                    title == "未识别游戏" -> "等待识别 · 可手动命名"
+                                                    else -> "FC / NES · ${game.length() / 1024} KB"
+                                                },
+                                                color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
+                                            )
                                         }
+                                        TextButton(onClick = {
+                                            renameGameFile = game
+                                            renameGameDraft = title
+                                        }) { Text("改名", color = Color(0xFF9DB5D4), fontSize = 12.sp) }
                                         Button(
                                             onClick = { currentGame = game },
                                             shape = RoundedCornerShape(26.dp),
