@@ -494,9 +494,33 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 if (size <= 0L) continue
                 val previousSize = stableSizes.put(uriKey, size)
                 if (previousSize != size) continue
+                val externalName = ExternalDownloadScanner.displayName(context, uri)
+                    ?: ("browser_" + System.currentTimeMillis() + if (uri.toString().endsWith(".zip")) ".zip" else ".nes")
+                if (GamePlatformDetector.isKnownArcadeBios(externalName) && externalName.endsWith(".zip", true)) {
+                    val biosInstalled = withContext(Dispatchers.IO) {
+                        val tempBios = File.createTempFile("browser_bios_", ".zip", directory)
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                tempBios.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("无法读取街机 BIOS")
+                            if (!GamePlatformDetector.isValidZipArchive(tempBios)) false
+                            else {
+                                tempBios.copyTo(File(directory, normalizedGameFileName(externalName, true)), overwrite = true)
+                                true
+                            }
+                        } finally {
+                            tempBios.delete()
+                        }
+                    }
+                    if (biosInstalled) {
+                        importedUris.add(uriKey)
+                        downloadPrefs.edit().putStringSet("external_imported", importedUris).apply()
+                        Toast.makeText(context, "街机 BIOS 已安装：$externalName", Toast.LENGTH_LONG).show()
+                    }
+                    continue
+                }
                 val imported = withContext(Dispatchers.IO) {
-                    val name = ExternalDownloadScanner.displayName(context, uri)
-                        ?: ("browser_" + System.currentTimeMillis() + if (uri.toString().endsWith(".zip")) ".zip" else ".nes")
+                    val name = externalName
                     val suffix = if (name.endsWith(".zip", true)) ".zip" else ".nes"
                     val temp = File.createTempFile("browser_incoming_", suffix, directory)
                     try {
