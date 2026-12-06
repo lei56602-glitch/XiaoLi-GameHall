@@ -166,6 +166,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
     var gameQuery by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableStateOf("游戏库") }
     val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
     var pendingDownloadId by remember {
         mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
@@ -345,7 +346,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
     val uiPrefs = remember { context.getSharedPreferences("game_hall_ui", Context.MODE_PRIVATE) }
-    var selectedTab by remember { mutableStateOf("游戏库") }
+
     var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
 
     if (currentGame == null) {
@@ -498,7 +499,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                         GameDownloadPage(
                             url = GAME_DOWNLOAD_URL,
-                            gameDirectory = directory,
                             onDownloadStarted = { id ->
                                 pendingDownloadId = id
                                 downloadPrefs.edit().putLong("pending_id", id).apply()
