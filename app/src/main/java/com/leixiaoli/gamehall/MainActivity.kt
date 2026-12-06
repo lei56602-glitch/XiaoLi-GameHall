@@ -1079,6 +1079,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     val context = LocalContext.current
     val engine = remember { NesEngine.get() }
     val pressed = remember { mutableStateMapOf<String, Boolean>() }
+    val oneShotHandler = remember(game.absolutePath) { Handler(Looper.getMainLooper()) }
+    val oneShotHeld = remember(game.absolutePath) { mutableSetOf<String>() }
+    val oneShotReleaseCallbacks = remember(game.absolutePath) { mutableMapOf<String, Runnable>() }
     val bits = remember { AtomicInteger(0) }
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1263,7 +1266,26 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         "R" -> "START"
                         else -> target
                     }
-                    update(key, isDown, 0)
+                    if (target == "C" || target == "D") {
+                        // C/D are tap buttons on the virtual panel: emit one short pulse per physical press.
+                        if (isDown) {
+                            if (oneShotHeld.add(target)) {
+                                update(target, true, 0)
+                                val release = Runnable {
+                                    update(target, false, 0)
+                                    oneShotReleaseCallbacks.remove(target)
+                                }
+                                oneShotReleaseCallbacks[target] = release
+                                oneShotHandler.postDelayed(release, 90L)
+                            }
+                        } else {
+                            oneShotHeld.remove(target)
+                            oneShotReleaseCallbacks.remove(target)?.let { oneShotHandler.removeCallbacks(it) }
+                            update(target, false, 0)
+                        }
+                    } else {
+                        update(key, isDown, 0)
+                    }
                     true
                 } else false
             }
@@ -1312,6 +1334,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             GamepadInputRouter.deviceKeyListener = null
             GamepadInputRouter.deviceAxisListener = null
             axisKeys.forEach { pressed[it] = false }
+            oneShotReleaseCallbacks.values.toList().forEach { oneShotHandler.removeCallbacks(it) }
+            oneShotReleaseCallbacks.clear()
+            oneShotHeld.clear()
             listOf("A", "B", "C", "D").forEach { update(it, false, 0) }
             update("START", false, 0)
             update("SELECT", false, 0)
