@@ -38,7 +38,7 @@ fun GameCover(context: Context, identity: NesGameIdentity?, title: String) {
             val folder = File(context.cacheDir, "nes-covers").apply { mkdirs() }
             val cached = File(folder, "$key.png")
             if (!cached.exists()) {
-                val fileName = dbName.substringBeforeLast('.', dbName) + ".png"
+                val fileName = dbName.substringBeforeLast('.', dbName).replace(Regex("[&*/:<>?\\\\|]"), "_") + ".png"
                 val encoded = java.net.URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
                 val url = "https://thumbnails.libretro.com/Nintendo%20-%20Nintendo%20Entertainment%20System/Named_Boxarts/$encoded"
                 runCatching {
