@@ -174,6 +174,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var renameGameDraft by remember { mutableStateOf("") }
     var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
     var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
+    var selectedGamepadDescriptor by remember { mutableStateOf("default") }
     val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
     var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     var controllerRefresh by remember { mutableStateOf(0) }
@@ -200,9 +201,17 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         "START" -> KeyEvent.KEYCODE_BUTTON_START
         else -> KeyEvent.KEYCODE_BUTTON_SELECT
     }
-    fun mappedGamepadKey(target: String): Int = gamepadSettingsPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    fun controllerProfileId(device: InputDevice?): String =
+        device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
+    fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
+        val scoped = if (descriptor == "default") Int.MIN_VALUE else gamepadSettingsPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        return if (scoped != Int.MIN_VALUE) scoped else gamepadSettingsPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    }
     fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
-    fun mappedAxisMapping(target: String): String = gamepadSettingsPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
+    fun mappedAxisMapping(target: String, descriptor: String = selectedGamepadDescriptor): String {
+        val scoped = if (descriptor == "default") null else gamepadSettingsPrefs.getString("device_${descriptor}_axis_${target}", null)
+        return scoped ?: gamepadSettingsPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
+    }
     fun gamepadTargetLabel(target: String): String = when(target) {
         "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
         "A" -> "A 键"; "B" -> "B 键"; "X" -> "X 键"; "Y" -> "Y 键"
@@ -218,33 +227,39 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 
     DisposableEffect(selectedTab, learningGamepadTarget, learningGamepadAxisTarget, currentGame) {
         if (currentGame == null && selectedTab == "手柄设置") {
-            GamepadInputRouter.keyListener = { keyCode, isDown ->
+            GamepadInputRouter.keyListener = null
+            GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
                 val target = learningGamepadTarget
                 if (target != null && isDown) {
+                    val descriptor = controllerProfileId(device)
+                    selectedGamepadDescriptor = descriptor
                     gamepadTargets.forEach { existing ->
-                        if (existing != target && mappedGamepadKey(existing) == keyCode) {
-                            gamepadSettingsPrefs.edit().putInt("key_" + existing, -1).apply()
+                        if (existing != target && mappedGamepadKey(existing, descriptor) == keyCode) {
+                            gamepadSettingsPrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
                         }
                     }
-                    gamepadSettingsPrefs.edit().putInt("key_" + target, keyCode).apply()
+                    gamepadSettingsPrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
                     learningGamepadTarget = null
                     Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")} → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
                     true
                 } else false
             }
-            GamepadInputRouter.axisListener = { rawX, rawY ->
+            GamepadInputRouter.axisListener = null
+            GamepadInputRouter.deviceAxisListener = { device, rawX, rawY ->
                 val target = learningGamepadAxisTarget
                 if (target == null) false else {
                     val x = rawX.coerceIn(-1f, 1f)
                     val y = rawY.coerceIn(-1f, 1f)
                     if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) < 0.65f) false
                     else {
+                        val descriptor = controllerProfileId(device)
+                        selectedGamepadDescriptor = descriptor
                         val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) {
                             "X" + if (x < 0f) "-" else "+"
                         } else {
                             "Y" + if (y < 0f) "-" else "+"
                         }
-                        gamepadSettingsPrefs.edit().putString("axis_" + target, mapping).apply()
+                        gamepadSettingsPrefs.edit().putString("device_${descriptor}_axis_${target}", mapping).apply()
                         learningGamepadAxisTarget = null
                         Toast.makeText(context, "已学习摇杆：$mapping → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
                         true
@@ -256,6 +271,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             if (currentGame == null && selectedTab == "手柄设置") {
                 GamepadInputRouter.keyListener = null
                 GamepadInputRouter.axisListener = null
+                GamepadInputRouter.deviceKeyListener = null
+                GamepadInputRouter.deviceAxisListener = null
             }
         }
     }
@@ -762,6 +779,18 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先配对并连接，连接状态会自动刷新。" else
                             "已检测到：${connectedControllers.joinToString("、") { it.name }}",
                             color = if (connectedControllers.isEmpty()) Color(0xFFFFC36A) else Color(0xFF53E0A5), fontSize = 13.sp)
+                        if (connectedControllers.isNotEmpty()) {
+                            Text("选择要配置的实体手柄（映射按设备分别保存）：", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                connectedControllers.forEach { device ->
+                                    val descriptor = controllerProfileId(device)
+                                    TextButton(onClick = { selectedGamepadDescriptor = descriptor }) {
+                                        Text(if (selectedGamepadDescriptor == descriptor) "✓ ${device.name}" else device.name, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        Text("当前配置：${selectedGamepadDescriptor}", color = Color(0xFF9BA8BC), fontSize = 11.sp)
                         TextButton(onClick = {
                             runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                 .onFailure { Toast.makeText(context, "无法打开系统蓝牙设置", Toast.LENGTH_SHORT).show() }
@@ -804,6 +833,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         TextButton(onClick = {
                             gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
                             listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
+                            gamepadSettingsPrefs.all.keys.filter { it.startsWith("device_${selectedGamepadDescriptor}_") }.forEach { key ->
+                                gamepadSettingsPrefs.edit().remove(key).apply()
+                            }
                             learningGamepadTarget = null
                             learningGamepadAxisTarget = null
                             gamepadDeadzone = 0.55f
