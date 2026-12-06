@@ -46,13 +46,44 @@ jobs:
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
           sdkmanager --list_installed
 
+      # Preserve the debug signing identity between Actions runs so updates install over the previous APK.
+      - name: Restore persistent debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: xiaoli-gamehall-debug-keystore-v1
+
+      - name: Ensure persistent debug keystore exists
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Run unit tests and build debug APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Verify APK signature and package metadata
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | tee /tmp/xiaoli-apk-badging.txt
+          VERSION_CODE=$(awk -F'= ' '/versionCode =/ {gsub(/[^0-9]/, "", $2); print $2; exit}' app/build.gradle.kts)
+          VERSION_NAME=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+          grep -F "package: name='com.leixiaoli.gamehall' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" /tmp/xiaoli-apk-badging.txt
+          sha256sum "$APK_PATH"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

@@ -1,11 +1,28 @@
 package com.leixiaoli.gamehall
 
 import android.content.Context
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.InputDevice
+import com.leixiaoli.gamehall.core.input.GamepadInputRouter
+import android.webkit.WebChromeClient
+import android.webkit.CookieManager
+import android.webkit.WebViewClient
+import android.webkit.WebView
+import android.webkit.URLUtil
+import android.os.Environment
+import android.os.Build
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
+import android.app.DownloadManager
+import android.widget.Toast
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -43,6 +60,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -59,13 +77,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -95,7 +121,19 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
+private class InvalidDownloadedRomException(message: String) : Exception(message)
+
 class MainActivity : ComponentActivity() {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (GamepadInputRouter.dispatchKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (GamepadInputRouter.dispatchGenericMotionEvent(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -130,6 +168,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val mainTvFocusRequester = remember { FocusRequester() }
     val directory = remember { File(context.filesDir, "games/FC").apply { mkdirs() } }
     val games = remember {
         mutableStateListOf<File>().apply {
@@ -137,122 +176,900 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
-    var message by remember { mutableStateOf("导入你自己合法取得的 .nes 游戏文件") }
     var gameQuery by remember { mutableStateOf("") }
+    var importingGames by remember { mutableStateOf(false) }
+    val importScope = rememberCoroutineScope()
+    var selectedTab by remember { mutableStateOf("游戏库") }
+    val gameIdentityMap = remember { mutableStateMapOf<String, NesGameIdentity>() }
+    var renameGameFile by remember { mutableStateOf<File?>(null) }
+    var renameGameDraft by remember { mutableStateOf("") }
+    var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
+    var selectedGamepadDescriptor by remember { mutableStateOf("default") }
+    val gamepadSettingsPrefs = remember { context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE) }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadSettingsPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
+    var controllerRefresh by remember { mutableStateOf(0) }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == "手柄设置") {
+            while (true) {
+                delay(1200)
+                controllerRefresh++
+            }
+        }
+    }
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "L", "R", "START", "SELECT")
+    fun defaultGamepadKey(target: String): Int = when (target) {
+        "UP" -> KeyEvent.KEYCODE_DPAD_UP
+        "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "A" -> KeyEvent.KEYCODE_BUTTON_A
+        "B" -> KeyEvent.KEYCODE_BUTTON_B
+        "C" -> KeyEvent.KEYCODE_BUTTON_X
+        "D" -> KeyEvent.KEYCODE_BUTTON_Y
+        "L" -> KeyEvent.KEYCODE_BUTTON_L1
+        "R" -> KeyEvent.KEYCODE_BUTTON_R1
+        "START" -> KeyEvent.KEYCODE_BUTTON_START
+        else -> KeyEvent.KEYCODE_BUTTON_SELECT
+    }
+    fun controllerProfileId(device: InputDevice?): String =
+        device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
+    fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
+        val legacyTarget = when (target) { "C" -> "X"; "D" -> "Y"; else -> null }
+        val scoped = if (descriptor == "default") Int.MIN_VALUE else gamepadSettingsPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        if (scoped != Int.MIN_VALUE) return scoped
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyScoped = gamepadSettingsPrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyScoped != Int.MIN_VALUE) return legacyScoped
+        }
+        val global = gamepadSettingsPrefs.getInt("key_" + target, Int.MIN_VALUE)
+        if (global != Int.MIN_VALUE) return global
+        if (legacyTarget != null) {
+            val legacyGlobal = gamepadSettingsPrefs.getInt("key_" + legacyTarget, Int.MIN_VALUE)
+            if (legacyGlobal != Int.MIN_VALUE) return legacyGlobal
+        }
+        return defaultGamepadKey(target)
+    }
+    fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
+    fun mappedAxisMapping(target: String, descriptor: String = selectedGamepadDescriptor): String {
+        val scoped = if (descriptor == "default") null else gamepadSettingsPrefs.getString("device_${descriptor}_axis_${target}", null)
+        return scoped ?: gamepadSettingsPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
+    }
+    fun axisMappingLabel(target: String): String = when (mappedAxisMapping(target)) {
+        "X-" -> "X轴负向"
+        "X+" -> "X轴正向"
+        "Y-" -> "Y轴负向"
+        "Y+" -> "Y轴正向"
+        "disabled" -> "已停用"
+        else -> "未映射"
+    }
+    fun gamepadTargetLabel(target: String): String = when(target) {
+        "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
+        "A" -> "A 键（连发射击）"; "B" -> "B 键（连发跳跃）"; "C" -> "C 键（单发射击）"; "D" -> "D 键（单次跳跃）"
+        "L" -> "L 键"; "R" -> "R 键"; "START" -> "开始"; else -> "选择"
+    }
+    val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
+    var pendingDownloadId by remember {
+        mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
+    }
+    val downloadManager = remember {
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
 
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            var imported = 0
-            var skipped = 0
-            val failures = mutableListOf<String>()
-            uris.forEach { uri ->
-                var createdFile: File? = null
-                try {
-                    val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
-                    if (!name.endsWith(".nes", true)) {
-                        skipped++
-                        failures.add("$name：格式不支持")
-                    } else {
-                        val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }.trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                        val target = uniqueFile(directory, safeName)
-                        createdFile = target
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            target.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("无法读取文件")
-                        val valid = target.inputStream().use {
-                            val header = ByteArray(4)
-                            it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
-                        }
-                        if (!valid) {
-                            target.delete()
-                            createdFile = null
-                            skipped++
-                            failures.add("$name：文件头无效")
-                        } else {
-                            games.add(target)
-                            imported++
+    DisposableEffect(selectedTab, learningGamepadTarget, learningGamepadAxisTarget, currentGame) {
+        if (currentGame == null && selectedTab == "手柄设置") {
+            GamepadInputRouter.keyListener = null
+            GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
+                val target = learningGamepadTarget
+                if (target != null && isDown) {
+                    val descriptor = controllerProfileId(device)
+                    selectedGamepadDescriptor = descriptor
+                    gamepadTargets.forEach { existing ->
+                        if (existing != target && mappedGamepadKey(existing, descriptor) == keyCode) {
+                            gamepadSettingsPrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
                         }
                     }
-                } catch (e: Exception) {
-                    createdFile?.delete()
-                    skipped++
-                    failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
+                    gamepadSettingsPrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
+                    learningGamepadTarget = null
+                    Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")} → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
+                    true
+                } else false
+            }
+            GamepadInputRouter.axisListener = null
+            GamepadInputRouter.deviceAxisListener = { device, rawX, rawY ->
+                val target = learningGamepadAxisTarget
+                if (target == null) false else {
+                    val x = rawX.coerceIn(-1f, 1f)
+                    val y = rawY.coerceIn(-1f, 1f)
+                    if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) < 0.65f) false
+                    else {
+                        val descriptor = controllerProfileId(device)
+                        selectedGamepadDescriptor = descriptor
+                        val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) {
+                            "X" + if (x < 0f) "-" else "+"
+                        } else {
+                            "Y" + if (y < 0f) "-" else "+"
+                        }
+                        listOf("UP", "DOWN", "LEFT", "RIGHT").filter { it != target }.forEach { existing ->
+                            if (mappedAxisMapping(existing, descriptor) == mapping) {
+                                gamepadSettingsPrefs.edit().putString("device_${descriptor}_axis_${existing}", "disabled").apply()
+                            }
+                        }
+                        gamepadSettingsPrefs.edit().putString("device_${descriptor}_axis_${target}", mapping).apply()
+                        learningGamepadAxisTarget = null
+                        Toast.makeText(context, "已学习摇杆：$mapping → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
+                        true
+                    }
                 }
             }
-            message = "本次选择 ${uris.size} 个文件，成功导入 $imported 个，跳过 $skipped 个" +
-                if (failures.isNotEmpty()) "（${failures.take(3).joinToString("；")}）" else ""
+        }
+        onDispose {
+            if (currentGame == null && selectedTab == "手柄设置") {
+                GamepadInputRouter.keyListener = null
+                GamepadInputRouter.axisListener = null
+                GamepadInputRouter.deviceKeyListener = null
+                GamepadInputRouter.deviceAxisListener = null
+            }
+        }
+    }
+
+    // 下载自动导入采用持久轮询，不依赖一次性的下载完成广播。
+    // pending_id 在下载开始时立即持久化；应用重启后 LaunchedEffect 会继续检测。
+    LaunchedEffect(pendingDownloadId, directory) {
+        val id = pendingDownloadId ?: return@LaunchedEffect
+        var finished = false
+        while (!finished) {
+            val statusResult = runCatching {
+                downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                    if (!cursor.moveToFirst()) null else {
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        val reason = if (status == DownloadManager.STATUS_FAILED) {
+                            cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        } else 0
+                        val localText = if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
+                        } else null
+                        val title = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
+                        Triple(status, reason, localText to title)
+                    }
+                }
+            }
+            val record = statusResult.getOrNull()
+            if (record == null) {
+                // 下载记录暂时不可见时不放弃，持续检测。
+                delay(1000)
+                continue
+            }
+            val status = record.first
+            if (status == DownloadManager.STATUS_FAILED) {
+                Toast.makeText(context, "下载失败，错误代码：${record.second}", Toast.LENGTH_LONG).show()
+                downloadPrefs.edit().remove("pending_id").apply()
+                if (pendingDownloadId == id) pendingDownloadId = null
+                finished = true
+                continue
+            }
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                delay(1000)
+                continue
+            }
+
+            val localText = record.third.first
+            if (localText.isNullOrBlank()) {
+                delay(1000)
+                continue
+            }
+
+            // SUCCESSFUL 也不代表文件 URI 已立即可读；读取失败就继续轮询，直到读到完整 ROM。
+            val importResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    directory.mkdirs()
+                    val temp = File.createTempFile("incoming_", ".download", directory)
+                    try {
+                        val localUri = Uri.parse(localText)
+                        context.contentResolver.openInputStream(localUri)?.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("下载文件暂时不可读取")
+                        if (temp.length() < 16L) error("下载文件尚未完整写入")
+                        val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
+                        if (!valid) throw InvalidDownloadedRomException("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
+                        val suggestedName = record.third.second
+                            ?: ("FC_" + System.currentTimeMillis() + ".nes")
+                        val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
+                        if (!temp.renameTo(target)) {
+                            temp.copyTo(target, overwrite = false)
+                        }
+                        target
+                    } finally {
+                        temp.delete()
+                    }
+                }
+            }
+
+            val target = importResult.getOrNull()
+            if (target == null) {
+                val error = importResult.exceptionOrNull()
+                if (error is InvalidDownloadedRomException) {
+                    Toast.makeText(context, error.message ?: "下载文件格式不正确", Toast.LENGTH_LONG).show()
+                    downloadPrefs.edit().remove("pending_id").apply()
+                    if (pendingDownloadId == id) pendingDownloadId = null
+                    finished = true
+                } else {
+                    // 文件尚未落盘、URI 暂不可读或复制过程异常：不清除任务，继续检测。
+                    delay(1000)
+                }
+                continue
+            }
+
+            val duplicate = games.firstOrNull {
+                it.absolutePath != target.absolutePath &&
+                    runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false)
+            }
+            if (duplicate != null) {
+                target.delete()
+                gameQuery = ""
+                selectedTab = "游戏库"
+                Toast.makeText(
+                    context,
+                    "下载完成，已检测到该游戏：游戏库中已有副本，跳过重复导入",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                games.add(0, target)
+                gameQuery = ""
+                selectedTab = "游戏库"
+                Toast.makeText(
+                    context,
+                    "下载完成，已自动检测并导入：${NesGameCatalog.identify(context, target).displayName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            // 只清除待处理任务状态；绝不删除 Downloads/XiaoLiGameHall 中的原始下载文件。
+            downloadPrefs.edit().remove("pending_id").apply()
+            if (pendingDownloadId == id) pendingDownloadId = null
+            finished = true
+        }
+    }
+
+    // 游戏库目录持续巡检：下载导入之外，用户手动放入目录的 ROM 也会自动入库。
+    LaunchedEffect(directory, importingGames) {
+        while (true) {
+            val found = directory.listFiles()?.filter { file ->
+                file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
+                    runCatching {
+                        file.inputStream().use { input ->
+                            val h = ByteArray(4)
+                            input.read(h) == 4 && h[0] == 0x4E.toByte() &&
+                                h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
+                        }
+                    }.getOrDefault(false)
+            }.orEmpty()
+            if (!importingGames) {
+                found.forEach { file ->
+                    if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
+                        games.add(0, file)
+                    }
+                }
+            }
+            delay(1500)
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !importingGames) {
+            importingGames = true
+            Toast.makeText(context, "正在导入游戏并识别内容…", Toast.LENGTH_SHORT).show()
+            val existingGames = games.toList()
+            val knownIdentities = gameIdentityMap.toMap()
+            importScope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val knownCrcs = mutableSetOf<String>()
+                        existingGames.forEach { existing ->
+                            val crc = knownIdentities[existing.absolutePath]?.crc32
+                                ?: runCatching { NesGameCatalog.identify(context, existing).crc32 }.getOrNull()
+                            if (crc != null) knownCrcs.add(crc)
+                        }
+                        val importedFiles = mutableListOf<Pair<File, NesGameIdentity>>()
+                        var skipped = 0
+                        val failures = mutableListOf<String>()
+                        uris.forEach { uri ->
+                            var createdFile: File? = null
+                            try {
+                                val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
+                                if (!name.endsWith(".nes", true)) {
+                                    skipped++
+                                    failures.add("$name：格式不支持")
+                                } else {
+                                    val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }
+                                        .trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                                    val target = uniqueFile(directory, safeName)
+                                    createdFile = target
+                                    context.contentResolver.openInputStream(uri)?.use { input ->
+                                        target.outputStream().use { output -> input.copyTo(output) }
+                                    } ?: error("无法读取文件")
+                                    val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
+                                    if (!valid) {
+                                        target.delete()
+                                        createdFile = null
+                                        skipped++
+                                        failures.add("$name：文件头无效")
+                                    } else {
+                                        val identity = NesGameCatalog.identify(context, target)
+                                        if (identity.crc32 in knownCrcs) {
+                                            target.delete()
+                                            createdFile = null
+                                            skipped++
+                                            failures.add("$name：与已导入游戏内容相同，已跳过重复文件")
+                                        } else {
+                                            knownCrcs.add(identity.crc32)
+                                            importedFiles.add(target to identity)
+                                        }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                createdFile?.delete()
+                                skipped++
+                                failures.add("${queryName(context, uri) ?: "文件"}：${e.localizedMessage ?: "导入失败"}")
+                            }
+                        }
+                        Triple(importedFiles, skipped, failures)
+                    }
+                    result.first.forEach { (file, identity) ->
+                        if (games.none { it.absolutePath == file.absolutePath }) games.add(file)
+                        gameIdentityMap[file.absolutePath] = identity
+                    }
+                    val imported = result.first.size
+                    val skipped = result.second
+                    Toast.makeText(context, "导入完成：成功 $imported 个，跳过 $skipped 个", Toast.LENGTH_LONG).show()
+                    if (result.third.isNotEmpty()) {
+                        Toast.makeText(context, result.third.take(3).joinToString("；"), Toast.LENGTH_LONG).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, e.localizedMessage ?: "导入过程异常中断", Toast.LENGTH_LONG).show()
+                } finally {
+                    importingGames = false
+                }
+            }
+        } else if (importingGames) {
+            Toast.makeText(context, "正在导入，请稍候", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(games.size) {
+        // Only identify newly-added ROMs; do not re-read every existing game whenever one file is imported.
+        val snapshot = games.filter { gameIdentityMap[it.absolutePath] == null }
+        if (snapshot.isNotEmpty()) {
+            val identities = withContext(Dispatchers.IO) {
+                snapshot.associate { file -> file.absolutePath to runCatching { NesGameCatalog.identify(context, file) }.getOrNull() }
+            }
+            identities.forEach { (path, identity) -> if (identity != null) gameIdentityMap[path] = identity }
         }
     }
 
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
 
+    val uiPrefs = remember { context.getSharedPreferences("game_hall_ui", Context.MODE_PRIVATE) }
+
+    var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
+
+    if (renameGameFile != null) {
+        AlertDialog(
+            onDismissRequest = { renameGameFile = null },
+            title = { Text("修改游戏名称") },
+            text = {
+                OutlinedTextField(
+                    value = renameGameDraft,
+                    onValueChange = { renameGameDraft = it },
+                    singleLine = true,
+                    label = { Text("游戏名称") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val file = renameGameFile
+                    if (file != null && NesGameCatalog.rename(context, file, renameGameDraft)) {
+                        gameIdentityMap[file.absolutePath] = NesGameCatalog.identify(context, file)
+                        Toast.makeText(context, "游戏名称已保存", Toast.LENGTH_SHORT).show()
+                    }
+                    renameGameFile = null
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renameGameFile = null }) { Text("取消") } }
+        )
+    }
+
     if (currentGame == null) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text("小李游戏厅", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text("FC / NES 模拟器", color = Color(0xFF9CA8BA), fontSize = 14.sp)
-            Spacer(Modifier.height(26.dp))
-            Button(
-                onClick = { importer.launch(arrayOf("*/*")) },
-                Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8))
-            ) { Text("＋  导入游戏文件（.nes）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            Spacer(Modifier.height(10.dp))
-            Text(message, color = Color(0xFF9CA8BA), fontSize = 12.sp)
-            Spacer(Modifier.height(24.dp))
-            Text("已导入游戏（${games.size}）", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = gameQuery,
-                onValueChange = { gameQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("搜索游戏名称或关键词") },
-                leadingIcon = { Text("⌕", color = Color(0xFF68A7FF), fontSize = 20.sp) }
-            )
-            Spacer(Modifier.height(8.dp))
-            val filteredGames = games.filter { it.name.contains(gameQuery.trim(), ignoreCase = true) }
-            if (games.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("还没有游戏文件\n点击上方按钮，从手机中导入 .nes 文件", color = Color(0xFF778397))
-                }
-            } else if (filteredGames.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("没有找到匹配的游戏", color = Color(0xFF778397))
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(filteredGames, key = { it.absolutePath }) { game ->
-                        Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF1C2330), RoundedCornerShape(12.dp))
-                                .clickable { currentGame = game }.padding(horizontal = 15.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("FC", color = Color(0xFF68A7FF), fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(13.dp))
-                            Text(game.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("运行", color = Color(0xFF68A7FF), fontSize = 13.sp)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wideLayout = maxWidth > maxHeight
+            LaunchedEffect(wideLayout, currentGame) {
+                if (wideLayout && currentGame == null) mainTvFocusRequester.requestFocus()
+            }
+            Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
+                if (wideLayout) {
+                    Column(
+                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+                        listOf("游戏库", "导入", "下载", "存档", "手柄设置", "设置").forEach { tab ->
+                            var tabFocused by remember(tab) { mutableStateOf(false) }
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
+                                    .then(if (tab == "游戏库") Modifier.focusRequester(mainTvFocusRequester) else Modifier)
+                                    .onFocusChanged { tabFocused = it.isFocused }
+                                    .background(if (selectedTab == tab) Color(0xFF263B55) else if (tabFocused) Color(0xFF34445D) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .border(if (tabFocused) 1.5.dp else 0.dp, if (tabFocused) Color(0xFF53D8E8) else Color.Transparent, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        if (tab == "导入") {
+                                            selectedTab = "游戏库"
+                                            importer.launch(arrayOf("*/*"))
+                                        } else selectedTab = tab
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
+                                    color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
+                                Text(if (tab == "手柄设置") "手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                    fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
+                            }
                         }
                     }
                 }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(
+                Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "‹", color = Color.White, fontSize = 36.sp,
+                    modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(end = 18.dp)
+                )
+                Text(
+                    "小李游戏厅", color = Color.White, fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "⚙", color = Color.White, fontSize = 26.sp,
+                    modifier = Modifier.clickable { selectedTab = "设置" }.padding(horizontal = 6.dp)
+                )
             }
-            Text("游戏文件保存在本机，不会上传。", color = Color(0xFF647187), fontSize = 11.sp)
+
+            when (selectedTab) {
+                "游戏库" -> {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(Color(0xFF20283A))
+                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "FC / NES 模拟器", color = Color(0xFFB5C0D2),
+                                    fontSize = 19.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { importer.launch(arrayOf("*/*")) },
+                                    shape = RoundedCornerShape(28.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF11BFD2)),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                                ) { Text("导入游戏文件", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("导入本地游戏文件", color = Color(0xFF9EAABD), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(
+                                    onClick = {
+                                        if (importingGames) {
+                                            Toast.makeText(context, "正在导入，请稍候", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            importScope.launch {
+                                                val found = withContext(Dispatchers.IO) {
+                                                    directory.listFiles()?.filter { file ->
+                                                        file.isFile && file.extension.equals("nes", true) &&
+                                                            runCatching { file.inputStream().use { NesRomFormat.hasValidHeader(it) } }.getOrDefault(false)
+                                                    }.orEmpty()
+                                                }
+                                                if (!importingGames) {
+                                                    val existingPaths = games.map { it.absolutePath }.toSet()
+                                                    val added = found.filter { it.absolutePath !in existingPaths }
+                                                    added.forEach { games.add(0, it) }
+                                                    Toast.makeText(context, "扫描完成：发现 ${found.size} 个有效游戏，新增 ${added.size} 个", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) { Text("扫描目录", color = Color(0xFF55D7E5), fontSize = 12.sp) }
+                                Button(
+                                    onClick = { selectedTab = "下载" },
+                                    shape = RoundedCornerShape(24.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8)),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 7.dp)
+                                ) { Text("下载游戏", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
+
+                        if (games.size > 3) OutlinedTextField(
+                            value = gameQuery,
+                            onValueChange = { gameQuery = it },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            placeholder = { Text("搜索游戏名称", color = Color(0xFF9BA7BA)) },
+                            leadingIcon = { Text("⌕", color = Color(0xFF9BA7BA), fontSize = 23.sp) },
+                            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF252D40),
+                                unfocusedContainerColor = Color(0xFF252D40),
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = Color(0xFF12C5D8)
+                            )
+                        )
+
+                        Text(
+                            "已导入游戏（${games.size}）", color = Color.White,
+                            fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
+                        )
+                        val filteredGames = games.filter {
+                            (gameIdentityMap[it.absolutePath]?.displayName ?: cleanGameName(it))
+                                .contains(gameQuery.trim(), ignoreCase = true)
+                        }
+                        if (filteredGames.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (games.isEmpty()) "还没有游戏，点击上方按钮导入本地 .nes 文件" else "没有找到匹配的游戏",
+                                    color = Color(0xFF7F8BA0), fontSize = 14.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(filteredGames, key = { it.absolutePath }) { game ->
+                                    val identity = gameIdentityMap[game.absolutePath]
+                                    val title = identity?.displayName ?: cleanGameName(game)
+                                    val isTank = title.contains("坦克")
+                                    var gameCardFocused by remember(game.absolutePath) { mutableStateOf(false) }
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .onFocusChanged { gameCardFocused = it.isFocused }
+                                            .shadow(10.dp, RoundedCornerShape(20.dp))
+                                            .background(Brush.linearGradient(listOf(Color(0xB83B465B), Color(0xA8212939))), RoundedCornerShape(20.dp))
+                                            .border(if (gameCardFocused) 2.dp else 1.dp, if (gameCardFocused) Color(0xFF53D8E8) else Color(0x33D8E5FF), RoundedCornerShape(20.dp))
+                                            .clickable { currentGame = game }
+                                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            Modifier.size(76.dp)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        if (isTank) listOf(Color(0xFF4C8D69), Color(0xFF243F48))
+                                                        else listOf(Color(0xFFB94B45), Color(0xFF492C55))
+                                                    ),
+                                                    RoundedCornerShape(13.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            GameCover(context, identity, title)
+                                        }
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                when {
+                                                    identity?.manuallyNamed == true && identity.databaseName != null ->
+                                                        "手动命名 · 原名：${identity.databaseName}"
+                                                    identity?.manuallyNamed == true -> "手动命名 · 未匹配数据库"
+                                                    identity?.recognized == true && identity.displayName.equals(identity.databaseName, ignoreCase = true) ->
+                                                        "已识别 · 英文原名"
+                                                    identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
+                                                    title == "未识别游戏" -> "未识别 · 可手动命名"
+                                                    else -> "未匹配数据库 · FC / NES · ${game.length() / 1024} KB"
+                                                },
+                                                color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
+                                            )
+                                            if (title == "未识别游戏") {
+                                                Text("原文件：${game.name}", color = Color(0xFF7F8BA0), fontSize = 10.sp, maxLines = 1)
+                                            }
+                                        }
+                                        TextButton(onClick = {
+                                            renameGameFile = game
+                                            renameGameDraft = title
+                                        }) { Text("改名", color = Color(0xFF9DB5D4), fontSize = 12.sp) }
+                                        Button(
+                                            onClick = { currentGame = game },
+                                            shape = RoundedCornerShape(26.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = Color(0xFF53E0A5)),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF39D995)),
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp, vertical = 7.dp),
+                                            modifier = Modifier.height(42.dp)
+                                        ) { Text("开始", color = Color(0xFF53E0A5), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "下载" -> {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("游戏下载", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("返回游戏库", color = Color(0xFF24C8DA), fontSize = 13.sp,
+                                modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(8.dp))
+                        }
+                        GameDownloadPage(
+                            url = GAME_DOWNLOAD_URL,
+                            onDownloadStarted = { id ->
+                                pendingDownloadId = id
+                                downloadPrefs.edit().putLong("pending_id", id).apply()
+                                Toast.makeText(context, "下载已开始，完成后会自动加入已导入游戏", Toast.LENGTH_LONG).show()
+                            },
+                            onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                        )
+                    }
+                }
+                "存档" -> {
+                    val saveDirectory = File(context.filesDir, "saves")
+                    val saves = saveDirectory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text("游戏存档", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(16.dp))
+                        if (saves.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text("还没有存档\n进入游戏后，在暂停菜单中保存进度。", color = Color(0xFF8491A6), fontSize = 14.sp)
+                            }
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(saves, key = { it.absolutePath }) { save ->
+                                    Column(
+                                        Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(14.dp)).padding(16.dp)
+                                    ) {
+                                        Text(save.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${save.length()} 字节", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "设置" -> {
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp)) {
+                        Text("设置", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(18.dp))
+                        Row(
+                            Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(16.dp)).padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("方向识别模式", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (eightDirectionMode) "八方向：支持斜向移动与射击" else "四方向：适合坦克大战等直角转向游戏",
+                                    color = Color(0xFF9BA8BC), fontSize = 12.sp
+                                )
+                            }
+                            Text(
+                                if (eightDirectionMode) "八方向" else "四方向",
+                                color = Color(0xFF16C5D8), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    eightDirectionMode = !eightDirectionMode
+                                    uiPrefs.edit().putBoolean("eight_direction_mode", eightDirectionMode).apply()
+                                }.padding(8.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
+                        Spacer(Modifier.height(18.dp))
+                        TextButton(onClick = { selectedTab = "手柄设置" }) {
+                            Text("蓝牙 / USB 手柄设置与按键学习  →", color = Color(0xFF19C8DF))
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text("隐私与存储", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("游戏文件和存档保存在本机应用目录，不会上传。卸载应用可能会清除本地文件。", color = Color(0xFF8491A6), fontSize = 12.sp)
+                    }
+                }
+                "手柄设置" -> {
+                    val refreshToken = controllerRefresh
+                    val connectedControllers = mutableListOf<android.view.InputDevice>()
+                    for (deviceId: Int in android.view.InputDevice.getDeviceIds()) {
+                        val controller: android.view.InputDevice? = android.view.InputDevice.getDevice(deviceId)
+                        if (controller != null) {
+                            val sources: Int = controller.sources
+                            val isController: Boolean =
+                                (sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+                                (sources and android.view.InputDevice.SOURCE_DPAD) == android.view.InputDevice.SOURCE_DPAD ||
+                                (sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                            if (isController) connectedControllers.add(controller)
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("蓝牙 / USB 手柄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { selectedTab = "设置"; learningGamepadTarget = null }) { Text("返回设置") }
+                        }
+                        Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先配对并连接，连接状态会自动刷新。" else
+                            "已检测到：${connectedControllers.joinToString("、") { it.name }}",
+                            color = if (connectedControllers.isEmpty()) Color(0xFFFFC36A) else Color(0xFF53E0A5), fontSize = 13.sp)
+                        if (connectedControllers.isNotEmpty()) {
+                            Text("选择要配置的实体手柄（映射按设备分别保存）：", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                connectedControllers.forEach { device ->
+                                    val descriptor = controllerProfileId(device)
+                                    TextButton(onClick = { selectedGamepadDescriptor = descriptor }) {
+                                        Text(if (selectedGamepadDescriptor == descriptor) "✓ ${device.name}" else device.name, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        val selectedControllerName = connectedControllers.firstOrNull { controllerProfileId(it) == selectedGamepadDescriptor }?.name
+                        Text("当前配置：${selectedControllerName ?: if (selectedGamepadDescriptor == "default") "全局默认" else selectedGamepadDescriptor}", color = Color(0xFF9BA8BC), fontSize = 11.sp)
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                .onFailure { Toast.makeText(context, "无法打开系统蓝牙设置", Toast.LENGTH_SHORT).show() }
+                        }) { Text("打开系统蓝牙设置") }
+                        Text("逐项点击「学习」，再按下手柄上对应的实体按键。方向键、动作键均可重新映射；映射保存在本机。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        gamepadTargets.forEach { target ->
+                            Row(Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(gamepadTargetLabel(target), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (mappedGamepadKey(target) < 0) "未映射" else KeyEvent.keyCodeToString(mappedGamepadKey(target)).removePrefix("KEYCODE_"),
+                                        color = Color(0xFF9BA8BC), fontSize = 11.sp)
+                                }
+                                if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
+                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                        Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
+                                    }
+                                }
+                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
+                                }
+                            }
+                        }
+                        if (learningGamepadTarget != null) {
+                            Text("正在学习「${gamepadTargetLabel(learningGamepadTarget!!)}」，请按下实体手柄按键。", color = Color(0xFF53E0A5), fontSize = 13.sp)
+                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                        }
+                        Text("摇杆死区：${(gamepadDeadzone * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                        Slider(value = gamepadDeadzone, onValueChange = {
+                            gamepadDeadzone = it
+                            gamepadSettingsPrefs.edit().putFloat("deadzone", it).apply()
+                        }, valueRange = 0.15f..0.85f)
+                        if (learningGamepadAxisTarget != null) {
+                            Text("正在学习「${gamepadTargetLabel(learningGamepadAxisTarget!!)}」的摇杆方向，请将摇杆推向目标方向并保持。", color = Color(0xFF53E0A5), fontSize = 13.sp)
+                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
+                        }
+                        Text("摇杆方向映射：", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                        Text("上 ${axisMappingLabel("UP")}   下 ${axisMappingLabel("DOWN")}   左 ${axisMappingLabel("LEFT")}   右 ${axisMappingLabel("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        Text("摇杆死区越高，越能过滤轻微漂移。方向键与摇杆映射分别保存。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        TextButton(onClick = {
+                            if (selectedGamepadDescriptor == "default") {
+                                gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
+                                listOf("key_X", "key_Y").forEach { legacyKey -> gamepadSettingsPrefs.edit().remove(legacyKey).apply() }
+                                listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target -> gamepadSettingsPrefs.edit().remove("axis_" + target).apply() }
+                            } else {
+                                gamepadSettingsPrefs.all.keys.filter { it.startsWith("device_${selectedGamepadDescriptor}_") }.forEach { key ->
+                                    gamepadSettingsPrefs.edit().remove(key).apply()
+                                }
+                            }
+                            learningGamepadTarget = null
+                            learningGamepadAxisTarget = null
+                            if (selectedGamepadDescriptor == "default") {
+                                gamepadDeadzone = 0.55f
+                                gamepadSettingsPrefs.edit().putFloat("deadzone", 0.55f).apply()
+                            }
+                        }) { Text("恢复标准默认映射") }
+                    }
+                }
+            }
+
+            if (!wideLayout) Row(
+                Modifier.fillMaxWidth().height(66.dp).background(Color(0xFF171E2C)).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("游戏库", "下载", "存档", "手柄设置", "设置").forEach { tab ->
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            when (tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
+                            color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA),
+                            fontSize = 22.sp
+                        )
+                        Text(
+                            tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                            fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+                }
+            }
         }
     } else {
-        PlayerScreen(game = currentGame!!, onExit = { currentGame = null })
+        PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
     }
+}
+
+@Composable
+private fun GameDownloadPage(
+    url: String,
+    onDownloadStarted: (Long) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val context = LocalContext.current.applicationContext
+    val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
+    var activeDownloadId by remember { mutableStateOf<Long?>(null) }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(Color(0xFF202735), RoundedCornerShape(16.dp)),
+        factory = { viewContext ->
+            WebView(viewContext).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webViewClient = WebViewClient()
+                webChromeClient = WebChromeClient()
+                setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                    if (activeDownloadId != null) {
+                        onMessage("已有下载任务正在进行")
+                    } else {
+                        runCatching {
+                            val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                                .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                            val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                .setTitle(fileName)
+                                .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setAllowedOverMetered(true)
+                                .setAllowedOverRoaming(false)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                            CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
+                            val id = manager.enqueue(request)
+                            activeDownloadId = id
+                            onDownloadStarted(id)
+                        }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
+                    }
+                }
+                loadUrl(url)
+            }
+        },
+        update = { webView -> if (webView.url == null) webView.loadUrl(url) }
+    )
+}
+
+private fun cleanGameName(file: File): String {
+    val raw = file.nameWithoutExtension
+    return raw.replace(Regex("(?i)^\\s*(FC|NES)[ _-]*"), "").trim().ifBlank { raw }
 }
 
 private fun queryName(context: Context, uri: Uri): String? =
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+private fun normalizedNesFileName(name: String): String {
+    val leaf = name.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('\\')
+    val base = leaf.substringBeforeLast('.', leaf).trim().ifBlank { "FC_" + System.currentTimeMillis() }
+    val safeBase = base.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(100)
+    return "$safeBase.nes"
+}
 
 private fun uniqueFile(dir: File, name: String): File {
     val base = name.substringBeforeLast('.', name)
@@ -262,6 +1079,8 @@ private fun uniqueFile(dir: File, name: String): File {
     while (file.exists()) file = File(dir, "$base ($i).$ext").also { i++ }
     return file
 }
+
+private const val GAME_DOWNLOAD_URL = "https://www.games12345.com/games/index.php?query=%E5%9D%A6%E5%85%8B"
 
 private const val A = 1
 private const val B = 2
@@ -285,21 +1104,78 @@ private fun cheatFormatError(value: String): String? {
 }
 
 @Composable
-private fun PlayerScreen(game: File, onExit: () -> Unit) {
+private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit: () -> Unit) {
     val context = LocalContext.current
     val engine = remember { NesEngine.get() }
     val pressed = remember { mutableStateMapOf<String, Boolean>() }
+    val oneShotHandler = remember(game.absolutePath) { Handler(Looper.getMainLooper()) }
+    val oneShotHeld = remember(game.absolutePath) { mutableSetOf<String>() }
+    val oneShotReleaseCallbacks = remember(game.absolutePath) { mutableMapOf<String, Runnable>() }
     val bits = remember { AtomicInteger(0) }
     var loaded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
+    var showGamepadMapping by remember { mutableStateOf(false) }
+    var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
+    var learningGamepadAxisTarget by remember { mutableStateOf<String?>(null) }
+    var selectedGamepadDescriptor by remember { mutableStateOf("default") }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var pauseMessage by remember { mutableStateOf("游戏已暂停") }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
+    val gamepadPrefs = remember {
+        context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE)
+    }
+    val gamepadOverridePrefs = remember(game.absolutePath) {
+        context.getSharedPreferences("gamepad_map_override_${game.absolutePath.hashCode()}", Context.MODE_PRIVATE)
+    }
+    var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "L", "R", "START", "SELECT")
+    fun defaultGamepadKey(target: String): Int = when (target) {
+        "UP" -> KeyEvent.KEYCODE_DPAD_UP
+        "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "A" -> KeyEvent.KEYCODE_BUTTON_A
+        "B" -> KeyEvent.KEYCODE_BUTTON_B
+        "C" -> KeyEvent.KEYCODE_BUTTON_X
+        "D" -> KeyEvent.KEYCODE_BUTTON_Y
+        "L" -> KeyEvent.KEYCODE_BUTTON_L1
+        "R" -> KeyEvent.KEYCODE_BUTTON_R1
+        "START" -> KeyEvent.KEYCODE_BUTTON_START
+        else -> KeyEvent.KEYCODE_BUTTON_SELECT
+    }
+    fun controllerProfileId(device: InputDevice?): String =
+        device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
+    fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
+        val legacyTarget = when (target) { "C" -> "X"; "D" -> "Y"; else -> null }
+        val gameOverride = if (descriptor == "default") Int.MIN_VALUE else gamepadOverridePrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        if (gameOverride != Int.MIN_VALUE) return gameOverride
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyGameOverride = gamepadOverridePrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyGameOverride != Int.MIN_VALUE) return legacyGameOverride
+        }
+        val deviceDefault = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        if (deviceDefault != Int.MIN_VALUE) return deviceDefault
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyDeviceDefault = gamepadPrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyDeviceDefault != Int.MIN_VALUE) return legacyDeviceDefault
+        }
+        val globalDefault = gamepadPrefs.getInt("key_" + target, Int.MIN_VALUE)
+        if (globalDefault != Int.MIN_VALUE) return globalDefault
+        if (legacyTarget != null) {
+            val legacyGlobalDefault = gamepadPrefs.getInt("key_" + legacyTarget, Int.MIN_VALUE)
+            if (legacyGlobalDefault != Int.MIN_VALUE) return legacyGlobalDefault
+        }
+        return defaultGamepadKey(target)
+    }
+    fun gamepadKeyLabel(target: String): String {
+        val code = mappedGamepadKey(target)
+        return if (code < 0) "未设置" else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
+    }
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
     BackHandler {
         when {
@@ -338,7 +1214,7 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
     }
     val buttonScale = remember(game.absolutePath) {
         mutableStateMapOf<String, Float>().apply {
-            listOf("A", "B", "C", "D", "START", "SELECT", "JOYSTICK").forEach { key ->
+            listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
                 put(key, controlPrefs.getFloat(layoutPrefix + "_scale_" + key, 1f).coerceIn(0.65f, 1.6f))
             }
         }
@@ -382,9 +1258,135 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         if (pressed["DOWN"] == true) value = value or DOWN
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
+        if (pressed["AXIS_UP"] == true) value = value or UP
+        if (pressed["AXIS_DOWN"] == true) value = value or DOWN
+        if (pressed["AXIS_LEFT"] == true) value = value or LEFT
+        if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
         bits.set(value)
         engine.setTurboMask((if (pressed["A"] == true) B else 0) or (if (pressed["B"] == true) A else 0))
         engine.setPad1(value)
+    }
+
+    DisposableEffect(game) {
+        val axisKeys = listOf("AXIS_UP", "AXIS_DOWN", "AXIS_LEFT", "AXIS_RIGHT")
+        fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
+        fun mappedAxisMapping(target: String, descriptor: String): String {
+            val gameOverride = if (descriptor == "default") null else gamepadOverridePrefs.getString("device_${descriptor}_axis_${target}", null)
+            if (gameOverride != null) return gameOverride
+            val scoped = if (descriptor == "default") null else gamepadPrefs.getString("device_${descriptor}_axis_${target}", null)
+            return scoped ?: gamepadPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
+        }
+        GamepadInputRouter.keyListener = null
+        GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
+            val descriptor = controllerProfileId(device)
+            selectedGamepadDescriptor = descriptor
+            val isDpadNavigationKey = keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER
+            val uiOverlayNeedsFocus = showPauseMenu || showCheats || showControlSettings ||
+                showGamepadMapping || showVideoLayoutSettings || showExitConfirm
+            if (learningGamepadTarget != null && isDown) {
+                val target = learningGamepadTarget!!
+                gamepadTargets.forEach { existing ->
+                    if (mappedGamepadKey(existing, descriptor) == keyCode) {
+                        gamepadOverridePrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
+                    }
+                }
+                gamepadOverridePrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
+                learningGamepadTarget = null
+                Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
+                true
+            } else if (uiOverlayNeedsFocus && isDpadNavigationKey) {
+                // Let Android TV / keyboard focus move through pause, settings, cheat and confirmation dialogs.
+                false
+            } else {
+                val target = gamepadTargets.firstOrNull { mappedGamepadKey(it, descriptor) == keyCode }
+                if (target != null) {
+                    val key = when (target) {
+                        "A", "B", "C", "D" -> target
+                        "L" -> "SELECT"
+                        "R" -> "START"
+                        else -> target
+                    }
+                    if (target == "C" || target == "D") {
+                        // C/D are tap buttons on the virtual panel: emit one short pulse per physical press.
+                        if (isDown) {
+                            if (oneShotHeld.add(target)) {
+                                // Match TapButton: a short 90 ms pulse, independent of how long the physical key is held.
+                                oneShotReleaseCallbacks.remove(target)?.let { oneShotHandler.removeCallbacks(it) }
+                                update(target, true, 0)
+                                val release = Runnable {
+                                    update(target, false, 0)
+                                    oneShotReleaseCallbacks.remove(target)
+                                }
+                                oneShotReleaseCallbacks[target] = release
+                                oneShotHandler.postDelayed(release, 90L)
+                            }
+                        } else {
+                            oneShotHeld.remove(target)
+                        }
+                    } else {
+                        update(key, isDown, 0)
+                    }
+                    true
+                } else false
+            }
+        }
+        GamepadInputRouter.axisListener = null
+        GamepadInputRouter.deviceAxisListener = { device, rawX, rawY ->
+            val descriptor = controllerProfileId(device)
+            selectedGamepadDescriptor = descriptor
+            val x = rawX.coerceIn(-1f, 1f)
+            val y = rawY.coerceIn(-1f, 1f)
+            val learningTarget = learningGamepadAxisTarget
+            if (learningTarget != null) {
+                if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) >= 0.65f) {
+                    val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) "X" + if (x < 0f) "-" else "+"
+                        else "Y" + if (y < 0f) "-" else "+"
+                    listOf("UP", "DOWN", "LEFT", "RIGHT").filter { it != learningTarget }.forEach { existing ->
+                        if (mappedAxisMapping(existing, descriptor) == mapping) {
+                            gamepadOverridePrefs.edit().putString("device_${descriptor}_axis_${existing}", "disabled").apply()
+                        }
+                    }
+                    gamepadOverridePrefs.edit().putString("device_${descriptor}_axis_${learningTarget}", mapping).apply()
+                    learningGamepadAxisTarget = null
+                    Toast.makeText(context, "本游戏摇杆方向已保存：$mapping", Toast.LENGTH_SHORT).show()
+                }
+                true
+            } else {
+            axisKeys.forEach { pressed[it] = false }
+            listOf("UP", "DOWN", "LEFT", "RIGHT").forEach { target ->
+                val mapping = mappedAxisMapping(target, descriptor)
+                val active = when (mapping) {
+                    "X-" -> x < -gamepadDeadzone
+                    "X+" -> x > gamepadDeadzone
+                    "Y-" -> y < -gamepadDeadzone
+                    "Y+" -> y > gamepadDeadzone
+                    else -> false
+                }
+                pressed["AXIS_" + target] = active
+            }
+            update("AXIS_REFRESH", false, 0)
+            true
+            }
+        }
+        onDispose {
+            GamepadInputRouter.keyListener = null
+            GamepadInputRouter.axisListener = null
+            GamepadInputRouter.deviceKeyListener = null
+            GamepadInputRouter.deviceAxisListener = null
+            axisKeys.forEach { pressed[it] = false }
+            oneShotReleaseCallbacks.values.toList().forEach { oneShotHandler.removeCallbacks(it) }
+            oneShotReleaseCallbacks.clear()
+            oneShotHeld.clear()
+            listOf("A", "B", "C", "D").forEach { update(it, false, 0) }
+            update("START", false, 0)
+            update("SELECT", false, 0)
+            axisKeys.forEach { pressed.remove(it) }
+        }
     }
 
     LaunchedEffect(game) {
@@ -432,7 +1434,6 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
         onDispose { engine.setPaused(false); engine.setPad1(0); engine.setTurboMask(0); engine.unload() }
     }
 
-    val joystickSize = (136f * (buttonScale["JOYSTICK"] ?: 1f) + 14f).dp
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val wideLayout = maxWidth > maxHeight
         Box(Modifier.fillMaxSize()) {
@@ -453,19 +1454,18 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }
                 }
             )
-            FloatingJoystick(
-                Modifier.align(Alignment.BottomStart)
-                    .padding(start = if (wideLayout) 26.dp else 18.dp, bottom = if (wideLayout) 72.dp else 18.dp)
-                    .offset(x = (controlOffsets["JOYSTICK"] ?: Offset.Zero).x.dp, y = (controlOffsets["JOYSTICK"] ?: Offset.Zero).y.dp)
-                    .size(joystickSize),
-                opacity = globalOpacity,
-                scale = buttonScale["JOYSTICK"] ?: 1f,
-                editMode = editMode,
-                onMove = { moveControl("JOYSTICK", it) },
-                onDirection = { name, down -> update(name, down, 0) }
-            )
+            if (!editMode) {
+                ThumbDirectionArea(
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                    opacity = globalOpacity,
+                    eightDirectionMode = eightDirectionMode,
+                    onDirection = { name, down -> update(name, down, 0) }
+                )
+            }
             Column(
-                Modifier.align(if (wideLayout) Alignment.CenterEnd else Alignment.BottomEnd).padding(end = 22.dp, bottom = if (wideLayout) 0.dp else 18.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -604,11 +1604,16 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                             valueRange = 5f..30f,
                             steps = 24
                         )
-                        Text("按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        listOf("JOYSTICK", "A", "B", "C", "D", "START", "SELECT").forEach { key ->
+                        Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
+                        TextButton(onClick = {
+                            showControlSettings = false
+                            showGamepadMapping = true
+                        }) { Text("蓝牙手柄按键映射与学习  →") }
+                        listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (key == "JOYSTICK") "方向摇杆" else key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
+                                Text(key, modifier = Modifier.width(82.dp), fontSize = 13.sp)
                                 Slider(
                                     value = value,
                                     onValueChange = {
@@ -670,6 +1675,83 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
                     }
                 },
                 confirmButton = { TextButton(onClick = { showControlSettings = false }) { Text("完成") } }
+            )
+        }
+        if (showGamepadMapping) {
+            val connectedNames = buildList<String> {
+                InputDevice.getDeviceIds().forEach { id ->
+                    val device = InputDevice.getDevice(id)
+                    if (device != null) {
+                        val sources = device.sources
+                        val isController =
+                            (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                            (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                        if (isController) add(device.name)
+                    }
+                }
+            }.distinct()
+            AlertDialog(
+                onDismissRequest = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null },
+                title = { Text("蓝牙 / USB 手柄映射") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Text(
+                            if (connectedNames.isEmpty()) "尚未检测到实体游戏手柄。请先在 Android 蓝牙设置中配对并连接。" else "已识别手柄：" + connectedNames.joinToString("、"),
+                            color = if (connectedNames.isEmpty()) Color(0xFFB7791F) else Color(0xFF16834A),
+                            fontSize = 12.sp
+                        )
+                        Text("本游戏按键覆盖：只影响当前游戏，优先于全局和手柄默认映射。点击学习后按下实体按键即可。", fontSize = 12.sp)
+                        gamepadTargets.forEach { target ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    when (target) {
+                                        "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
+                                        "A" -> "面板 A（连发射击）"; "B" -> "面板 B（连发跳跃）"; "C" -> "面板 C（单发射击）"; "D" -> "面板 D（单次跳跃）"
+                                        "L" -> "肩键 L"; "R" -> "肩键 R"; "START" -> "开始"; else -> "选择"
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(gamepadKeyLabel(target), fontSize = 11.sp, color = Color(0xFF7B8798), modifier = Modifier.padding(end = 8.dp))
+                                if (target in listOf("UP", "DOWN", "LEFT", "RIGHT")) {
+                                    TextButton(onClick = { learningGamepadAxisTarget = target; learningGamepadTarget = null }) {
+                                        Text(if (learningGamepadAxisTarget == target) "推动摇杆…" else "摇杆")
+                                    }
+                                }
+                                TextButton(onClick = { learningGamepadTarget = target; learningGamepadAxisTarget = null }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "按键学习")
+                                }
+                            }
+                        }
+                        if (learningGamepadTarget != null) {
+                            Text("正在等待输入：${learningGamepadTarget}。按下实体手柄按键即可完成。", color = Color(0xFF16834A), fontSize = 12.sp)
+                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                        }
+                        if (learningGamepadAxisTarget != null) {
+                            Text("正在学习本游戏的「${learningGamepadAxisTarget}」摇杆方向，请推向目标方向并保持。", color = Color(0xFF16834A), fontSize = 12.sp)
+                            TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
+                        }
+                        Text("摇杆灵敏度 / 死区：" + (gamepadDeadzone * 100).toInt() + "%", fontSize = 12.sp)
+                        Slider(
+                            value = gamepadDeadzone,
+                            onValueChange = {
+                                gamepadDeadzone = it
+                                gamepadPrefs.edit().putFloat("deadzone", it).apply()
+                            },
+                            valueRange = 0.15f..0.85f
+                        )
+                        Text("左摇杆和摇杆帽控制方向；十字键也可直接控制方向。死区可调，避免轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
+                        TextButton(onClick = {
+                            gamepadOverridePrefs.edit().clear().apply()
+                            learningGamepadTarget = null
+                            learningGamepadAxisTarget = null
+                        }) { Text("清除本游戏映射覆盖") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null }) { Text("完成") } }
             )
         }
         if (showVideoLayoutSettings) {
@@ -853,143 +1935,174 @@ private fun PlayerScreen(game: File, onExit: () -> Unit) {
 }
 
 @Composable
-private fun FloatingJoystick(
+private fun ThumbDirectionArea(
     modifier: Modifier,
     opacity: Float = 1f,
-    scale: Float = 1f,
-    editMode: Boolean = false,
-    onMove: (Offset) -> Unit = {},
+    eightDirectionMode: Boolean = true,
     onDirection: (String, Boolean) -> Unit
 ) {
     val density = LocalDensity.current.density
-    val cell = 44.dp * scale
+    var fingerPosition by remember { mutableStateOf<Offset?>(null) }
     var activeDirections by remember { mutableStateOf(emptySet<String>()) }
 
-    fun directionAt(x: Float, y: Float, width: Float, height: Float): Set<String> {
-        if (width <= 0f || height <= 0f) return emptySet()
-        val dx = ((x - width / 2f) / (width / 2f)).coerceIn(-1f, 1f)
-        val dy = ((y - height / 2f) / (height / 2f)).coerceIn(-1f, 1f)
-        // X/Y 两轴独立过死区判断；两轴同时有效时直接形成斜向输入。
-        // 中心区域的微小抖动不会触发方向，滑动时每帧实时更新方向集合。
-        val deadzone = 0.18f
+    // 方向状态与轨迹状态分离：不再拿当前输出按键集合充当运动历史。
+    fun classifyDirection(vector: Offset, previousMotion: Set<String>): Set<String> {
+        val ax = kotlin.math.abs(vector.x)
+        val ay = kotlin.math.abs(vector.y)
+        val major = maxOf(ax, ay)
+        val minor = minOf(ax, ay)
+        val wasMoving = previousMotion.isNotEmpty()
+        if (major < (if (wasMoving) 8f else 14f) * density) return emptySet()
+
+        if (!eightDirectionMode) {
+            // 四方向模式采用主轴锁定与滞回，避免接近 45° 时左右/上下反复跳变。
+            val previousHorizontal = previousMotion.contains("LEFT") || previousMotion.contains("RIGHT")
+            val previousVertical = previousMotion.contains("UP") || previousMotion.contains("DOWN")
+            val horizontal = when {
+                previousHorizontal && ax >= ay * 0.78f -> true
+                previousVertical && ay >= ax * 0.78f -> false
+                else -> ax >= ay
+            }
+            return when {
+                horizontal && vector.x < 0f -> setOf("LEFT")
+                horizontal && vector.x > 0f -> setOf("RIGHT")
+                !horizontal && vector.y < 0f -> setOf("UP")
+                !horizontal && vector.y > 0f -> setOf("DOWN")
+                else -> emptySet()
+            }
+        }
+
+        val ratio = minor / major.coerceAtLeast(1f)
+        val wasDiagonal = previousMotion.size == 2
+        val diagonal = if (wasDiagonal) {
+            ratio >= 0.42f && minor >= 8f * density
+        } else {
+            ratio >= 0.65f && minor >= 12f * density
+        }
+
         return buildSet {
-            if (dx < -deadzone) add("LEFT")
-            else if (dx > deadzone) add("RIGHT")
-            if (dy < -deadzone) add("UP")
-            else if (dy > deadzone) add("DOWN")
+            if (diagonal || ax >= ay) {
+                if (vector.x < 0f) add("LEFT") else if (vector.x > 0f) add("RIGHT")
+            }
+            if (diagonal || ay > ax) {
+                if (vector.y < 0f) add("UP") else if (vector.y > 0f) add("DOWN")
+            }
         }
     }
 
-    Box(
-        modifier = modifier
-            .size(cell * 3)
-            .pointerInput(editMode) {
-                if (editMode) {
-                    detectDragGestures { change, dragAmount ->
+    Canvas(modifier = modifier.pointerInput(density, eightDirectionMode) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val pointerId = down.id
+            var anchor = down.position
+            var sentDirections = emptySet<String>()
+            var previousMotion = emptySet<String>()
+            val samples = java.util.ArrayDeque<Pair<Long, Offset>>()
+            val maxRadius = 112.dp.toPx()
+            val reversalDistance = 7.dp.toPx()
+
+            fun publish(next: Set<String>) {
+                (sentDirections - next).forEach { onDirection(it, false) }
+                (next - sentDirections).forEach { onDirection(it, true) }
+                sentDirections = next
+                activeDirections = next
+            }
+
+            try {
+                fingerPosition = down.position
+                publish(emptySet())
+                down.consume()
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) {
                         change.consume()
-                        onMove(Offset(dragAmount.x / density, dragAmount.y / density))
-                    }
-                } else awaitEachGesture {
-                    // 首指绑定：本轮手势只由最先按下的 PointerId 控制。
-                    // 其他手指不抢占方向键；绑定手指抬起后统一释放。
-                    val first = awaitFirstDown(requireUnconsumed = false)
-                    val trackId = first.id
-                    var sentDirections = emptySet<String>()
-
-                    fun publishDirections(next: Set<String>) {
-                        (sentDirections - next).forEach { onDirection(it, false) }
-                        (next - sentDirections).forEach { onDirection(it, true) }
-                        sentDirections = next
-                        activeDirections = next
+                        break
                     }
 
-                    try {
-                        publishDirections(
-                            directionAt(first.position.x, first.position.y,
-                                size.width.toFloat(), size.height.toFloat())
-                        )
-                        first.consume()
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val tracked = event.changes.firstOrNull { it.id == trackId }
-                                ?: break
-                            if (!tracked.pressed) {
-                                publishDirections(emptySet())
-                                tracked.consume()
-                                break
-                            }
-
-                            publishDirections(
-                                directionAt(tracked.position.x, tracked.position.y,
-                                    size.width.toFloat(), size.height.toFloat())
-                            )
-                            tracked.consume()
-                        }
-                    } finally {
-                        publishDirections(emptySet())
+                    val current = change.position
+                    val now = SystemClock.uptimeMillis()
+                    fingerPosition = current
+                    samples.addLast(now to current)
+                    while (samples.size > 2 && now - samples.peekFirst().first > 80L) {
+                        samples.removeFirst()
                     }
+
+                    val rawIntent = current - anchor
+                    val firstSample = samples.peekFirst()?.second ?: current
+                    val recentTrend = current - firstSample
+                    val trendStrong = hypot(recentTrend.x, recentTrend.y) >= reversalDistance
+
+                    // 明确反向时优先采用最近轨迹趋势，并重置参考点；
+                    // 不要求手指先退回旧锚点另一侧，降低方向切换迟滞。
+                    val reversingX =
+                        (previousMotion.contains("LEFT") && recentTrend.x > reversalDistance) ||
+                        (previousMotion.contains("RIGHT") && recentTrend.x < -reversalDistance)
+                    val reversingY =
+                        (previousMotion.contains("UP") && recentTrend.y > reversalDistance) ||
+                        (previousMotion.contains("DOWN") && recentTrend.y < -reversalDistance)
+                    val reversing = trendStrong && (reversingX || reversingY)
+
+                    val intent = if (reversing) {
+                        val trendLength = hypot(recentTrend.x, recentTrend.y).coerceAtLeast(1f)
+                        val anchorDistance = minOf(trendLength, 44.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                        anchor = current - recentTrend * (anchorDistance / trendLength)
+                        recentTrend
+                    } else {
+                        rawIntent
+                    }
+
+                    val distance = hypot(intent.x, intent.y)
+                    if (!reversing && distance > maxRadius) {
+                        // 只在超出有效半径时有限度跟随锚点，避免长距离拖动失控。
+                        val targetRadius = maxRadius * 0.62f
+                        val shift = distance - targetRadius
+                        anchor += intent * (shift / distance)
+                    }
+
+                    val vector = if (reversing) intent else current - anchor
+                    val nextMotion = classifyDirection(vector, previousMotion)
+                    previousMotion = nextMotion
+                    publish(nextMotion)
+                    change.consume()
                 }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("UP", "LEFT"), "↖", cell, opacity, activeDirections, diagonal = true)
-                DirectionPadKey(setOf("UP"), "▲", cell, opacity, activeDirections)
-                DirectionPadKey(setOf("UP", "RIGHT"), "↗", cell, opacity, activeDirections, diagonal = true)
+            } finally {
+                publish(emptySet())
+                fingerPosition = null
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("LEFT"), "◀", cell, opacity, activeDirections)
-                Box(
-                    Modifier.size(cell)
-                        .background(Color(0x663C4A60).copy(alpha = opacity), RoundedCornerShape(7.dp))
-                        .border(1.dp, Color(0x889CB2D0).copy(alpha = opacity), RoundedCornerShape(7.dp))
-                )
-                DirectionPadKey(setOf("RIGHT"), "▶", cell, opacity, activeDirections)
+        }
+    }) {
+        val point = fingerPosition
+        if (point != null) {
+            val alpha = opacity.coerceIn(0.15f, 1f)
+            val radius = 27.dp.toPx()
+            drawCircle(Color(0xFF72C4FF).copy(alpha = alpha * 0.16f), radius * 1.55f, point)
+            drawCircle(Color(0xFF8FD2FF).copy(alpha = alpha * 0.72f), radius, point,
+                style = Stroke(width = 1.6.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = alpha * 0.58f), radius * 0.72f, point,
+                style = Stroke(width = 1.dp.toPx()))
+            for (i in 0..4) {
+                val inset = i * 3.4.dp.toPx()
+                val r = radius * 0.72f - inset
+                if (r > 3.dp.toPx()) {
+                    drawArc(
+                        color = Color(0xFFBCE8FF).copy(alpha = alpha * 0.72f),
+                        startAngle = 205f + i * 5f,
+                        sweepAngle = 125f - i * 8f,
+                        useCenter = false,
+                        topLeft = Offset(point.x - r, point.y - r),
+                        size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                        style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DirectionPadKey(setOf("DOWN", "LEFT"), "↙", cell, opacity, activeDirections, diagonal = true)
-                DirectionPadKey(setOf("DOWN"), "▼", cell, opacity, activeDirections)
-                DirectionPadKey(setOf("DOWN", "RIGHT"), "↘", cell, opacity, activeDirections, diagonal = true)
+            if (activeDirections.isNotEmpty()) {
+                drawCircle(Color(0xFF1689E8).copy(alpha = alpha * 0.18f), radius * 0.32f, point)
             }
         }
     }
 }
-
-@Composable
-private fun DirectionPadKey(
-    directions: Set<String>,
-    symbol: String,
-    cell: androidx.compose.ui.unit.Dp,
-    opacity: Float,
-    activeDirections: Set<String>,
-    diagonal: Boolean = false
-) {
-    val isPressed = directions.all { it in activeDirections }
-    Box(
-        Modifier.size(cell)
-            .background(
-                if (isPressed) Color(0xFF347BCB).copy(alpha = opacity)
-                else (if (diagonal) Color(0x9953647C) else Color(0xAA53647C)).copy(alpha = opacity),
-                RoundedCornerShape(8.dp)
-            )
-            .border(
-                if (isPressed) 2.dp else 1.5.dp,
-                Color(0xFFDDE7F5).copy(alpha = opacity),
-                RoundedCornerShape(8.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            symbol,
-            color = Color.White.copy(alpha = opacity),
-            fontSize = if (diagonal) 20.sp else 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
 @Composable
 private fun TapButton(label: String, color: Color, opacity: Float = 1f, scale: Float = 1f, touchScale: Float = 1.25f, modifier: Modifier = Modifier, editMode: Boolean = false, onMove: (Offset) -> Unit = {}, onPress: (Boolean) -> Unit) {
     val density = LocalDensity.current.density
@@ -1106,7 +2219,21 @@ private fun HoldButton(label: String, color: Color, small: Boolean = false, opac
                             val ownBounds = if (supportsSlide) buttonTouchBounds[label] else null
                             if (ownBounds != null) {
                                 val rootPoint = Offset(ownBounds.left + pointer.position.x, ownBounds.top + pointer.position.y)
-                                val target = listOf("A", "B").firstOrNull { key -> buttonTouchBounds[key]?.contains(rootPoint) == true }
+                                // A/B 的扩大触控区域可能重叠；重叠时选择距离触控区域中心最近的按键，
+                                // 避免 list 顺序固定导致从 A 滑向 B 时仍被判定为 A。
+                                val target = listOf("A", "B")
+                                    .mapNotNull { key ->
+                                        val bounds = buttonTouchBounds[key]
+                                        if (bounds != null && bounds.contains(rootPoint)) {
+                                            val centerX = (bounds.left + bounds.right) / 2f
+                                            val centerY = (bounds.top + bounds.bottom) / 2f
+                                            val dx = rootPoint.x - centerX
+                                            val dy = rootPoint.y - centerY
+                                            key to (dx * dx + dy * dy)
+                                        } else null
+                                    }
+                                    .minByOrNull { it.second }
+                                    ?.first
                                 if (target != activeButton) {
                                     activeButton?.let { onButtonSlide(it, false) }
                                     target?.let { onButtonSlide(it, true) }

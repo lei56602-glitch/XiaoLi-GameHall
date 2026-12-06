@@ -22,8 +22,8 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-23")
             }
         }
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.5.0"
     }
 
     buildTypes {
@@ -58,4 +58,5 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
