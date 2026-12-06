@@ -2,6 +2,7 @@ package com.leixiaoli.gamehall
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class CheatCodeValidatorTest {
@@ -24,6 +25,6 @@ class CheatCodeValidatorTest {
     @Test fun rejectsMalformedCodes() {
         assertNull(cheatCodeType("ABCDEF"))
         assertNull(cheatCodeType("1234567Z"))
-        assertNull(cheatFormatError("12345"))
+        assertNotNull(cheatFormatError("12345"))
     }
 }
