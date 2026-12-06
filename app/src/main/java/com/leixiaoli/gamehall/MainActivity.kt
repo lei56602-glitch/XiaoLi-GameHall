@@ -264,6 +264,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         } else {
                             "Y" + if (y < 0f) "-" else "+"
                         }
+                        listOf("UP", "DOWN", "LEFT", "RIGHT").filter { it != target }.forEach { existing ->
+                            if (mappedAxisMapping(existing, descriptor) == mapping) {
+                                gamepadSettingsPrefs.edit().putString("device_${descriptor}_axis_${existing}", "disabled").apply()
+                            }
+                        }
                         gamepadSettingsPrefs.edit().putString("device_${descriptor}_axis_${target}", mapping).apply()
                         learningGamepadAxisTarget = null
                         Toast.makeText(context, "已学习摇杆：$mapping → ${gamepadTargetLabel(target)}", Toast.LENGTH_SHORT).show()
@@ -895,8 +900,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                             learningGamepadTarget = null
                             learningGamepadAxisTarget = null
-                            gamepadDeadzone = 0.55f
-                            gamepadSettingsPrefs.edit().putFloat("deadzone", 0.55f).apply()
+                            if (selectedGamepadDescriptor == "default") {
+                                gamepadDeadzone = 0.55f
+                                gamepadSettingsPrefs.edit().putFloat("deadzone", 0.55f).apply()
+                            }
                         }) { Text("恢复标准默认映射") }
                     }
                 }
