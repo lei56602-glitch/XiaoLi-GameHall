@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -1221,6 +1222,7 @@ private fun GameDownloadPage(
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
+    val latestActiveDownloadId = rememberUpdatedState(activeDownloadId)
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     val largeScreen = context.resources.configuration.screenWidthDp >= 720
     val sources = remember {
@@ -1424,7 +1426,7 @@ private fun GameDownloadPage(
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
                         setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                            if (activeDownloadId != null) {
+                            if (latestActiveDownloadId.value != null) {
                                 onMessage("已有下载任务正在进行")
                             } else {
                                 runCatching {
