@@ -297,7 +297,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
                                     val title = game.nameWithoutExtension
                                     val isTank = title.contains("坦克")
-                                    val tileColor = if (isTank) Color(0xFF315D4A) else Color(0xFF643B48)
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .background(Color(0xFF242D40), RoundedCornerShape(20.dp))
@@ -1090,7 +1089,6 @@ private fun ThumbDirectionArea(
             var anchor = down.position
             var sentDirections = emptySet<String>()
             var previousMotion = emptySet<String>()
-            var lastOutputVector = Offset.Zero
             val samples = java.util.ArrayDeque<Pair<Long, Offset>>()
             val maxRadius = 112.dp.toPx()
             val reversalDistance = 7.dp.toPx()
@@ -1158,7 +1156,6 @@ private fun ThumbDirectionArea(
                     val vector = if (reversing) intent else current - anchor
                     val nextMotion = classifyDirection(vector, previousMotion)
                     previousMotion = nextMotion
-                    lastOutputVector = vector
                     publish(nextMotion)
                     change.consume()
                 }
