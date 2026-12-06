@@ -1442,7 +1442,6 @@ private fun GameDownloadPage(
                                     if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
                                     CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
                                     val id = manager.enqueue(request)
-                                    activeDownloadId = id
                                     onDownloadStarted(id)
                                 }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
                             }
