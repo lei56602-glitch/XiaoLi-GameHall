@@ -89,7 +89,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -560,7 +559,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).focusGroup().padding(vertical = 14.dp),
+                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -589,7 +588,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -701,7 +700,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
