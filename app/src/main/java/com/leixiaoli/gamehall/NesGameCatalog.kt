@@ -52,7 +52,7 @@ object NesGameCatalog {
         val database = loadDatabase(context)
         // No-Intro DAT entries commonly hash the cartridge payload without the 16-byte iNES header.
         // Also test the trainer-stripped payload used by ROMs carrying the iNES trainer flag.
-        val header = runCatching { file.inputStream().use { it.readNBytes(16) } }.getOrDefault(ByteArray(0))
+        val header = runCatching { NesRomFormat.readPrefix(file, 16) }.getOrDefault(ByteArray(0))
         val payloadCrc = if (header.size >= 16 && header[0] == 0x4E.toByte() && header[1] == 0x45.toByte() &&
             header[2] == 0x53.toByte() && header[3] == 0x1A.toByte()) {
             "%08x".format(crc(file, 16))
