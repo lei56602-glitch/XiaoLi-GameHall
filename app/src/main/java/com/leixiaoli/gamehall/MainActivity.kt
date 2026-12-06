@@ -89,7 +89,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -717,7 +716,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var eightDirectionMode by remember { mutableStateOf(uiPrefs.getBoolean("eight_direction_mode", true)) }
 
     if (renameGameFile != null) {
-        AlertDialog(
+        PremiumAlertDialog(
             onDismissRequest = { renameGameFile = null },
             title = { Text("修改游戏名称") },
             text = {
@@ -1222,7 +1221,8 @@ private fun GameDownloadPage(
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val latestActiveDownloadId = rememberUpdatedState(activeDownloadId)
+    var localActiveDownloadId by remember { mutableStateOf(activeDownloadId) }
+    LaunchedEffect(activeDownloadId) { localActiveDownloadId = activeDownloadId }
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     val largeScreen = context.resources.configuration.screenWidthDp >= 720
     val sources = remember {
@@ -1426,7 +1426,7 @@ private fun GameDownloadPage(
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
                         setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                            if (latestActiveDownloadId.value != null) {
+                            if (localActiveDownloadId != null) {
                                 onMessage("已有下载任务正在进行")
                             } else {
                                 runCatching {
@@ -1442,6 +1442,7 @@ private fun GameDownloadPage(
                                     if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
                                     CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
                                     val id = manager.enqueue(request)
+                                    localActiveDownloadId = id
                                     onDownloadStarted(id)
                                 }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
                             }
@@ -2002,7 +2003,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             }
         }
         if (showPauseMenu) {
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showPauseMenu = false; isPaused = false; engine.setPaused(false) },
                 title = { Text("游戏已暂停") },
                 text = { Text(pauseMessage) },
@@ -2034,7 +2035,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         if (showExitConfirm) {
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showExitConfirm = false; if (isPaused) showPauseMenu = true },
                 title = { Text("退出当前游戏？") },
                 text = { Text("退出后将返回游戏列表。") },
@@ -2050,7 +2051,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         if (showControlSettings) {
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showControlSettings = false },
                 title = { Text("控制器设置") },
                 text = {
@@ -2176,7 +2177,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     }
                 }
             }.distinct()
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showGamepadMapping = false; learningGamepadTarget = null; learningGamepadAxisTarget = null },
                 title = { Text("蓝牙 / USB 手柄映射") },
                 text = {
@@ -2241,7 +2242,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         if (showVideoLayoutSettings) {
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showVideoLayoutSettings = false },
                 title = { Text("游戏画面布局调试") },
                 text = {
@@ -2295,7 +2296,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             )
         }
         if (showCheats) {
-            AlertDialog(
+            PremiumAlertDialog(
                 onDismissRequest = { showCheats = false },
                 title = { Text("金手指管理 · 当前游戏") },
                 text = {
@@ -2418,6 +2419,30 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         }
         }
     }
+}
+
+@Composable
+private fun PremiumAlertDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.border(1.dp, Color(0xFF38383A), RoundedCornerShape(24.dp)),
+        title = title,
+        text = text,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color(0xFF1C1C1E),
+        titleContentColor = Color(0xFFF5F5F7),
+        textContentColor = Color(0xFFAEAEB2),
+        tonalElevation = 0.dp
+    )
 }
 
 @Composable
