@@ -2,6 +2,7 @@ package com.leixiaoli.gamehall
 
 import android.content.Context
 import android.webkit.WebChromeClient
+import android.webkit.CookieManager
 import android.webkit.WebViewClient
 import android.webkit.WebView
 import android.webkit.URLUtil
@@ -497,7 +498,7 @@ private fun GameDownloadPage(
         }
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
+        else context.registerReceiver(receiver, filter)
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
@@ -527,6 +528,7 @@ private fun GameDownloadPage(
                                     .setAllowedOverRoaming(false)
                                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
                                 if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
                                 activeDownloadId = manager.enqueue(request)
                                 onMessage("已开始下载：$fileName")
                             }
