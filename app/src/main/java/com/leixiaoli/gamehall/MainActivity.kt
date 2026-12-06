@@ -764,6 +764,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 }
             }
                 }
+            }
         }
     } else {
         PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
