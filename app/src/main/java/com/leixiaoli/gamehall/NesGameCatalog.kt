@@ -103,6 +103,7 @@ object NesGameCatalog {
 
     private fun cleanFilename(value: String): String =
         value.replace(Regex("(?i)^\\s*(FC|NES)[ _-]*"), "")
+            .replace(Regex("^\\s*\\d+\\s*[-_.、)]*\\s*"), "")
             .replace(Regex("[_]+"), " ").trim()
 
     private fun isUnreadable(value: String): Boolean {
@@ -111,7 +112,9 @@ object NesGameCatalog {
         if (value.matches(Regex("^[0-9\\s._-]+$"))) return true
         val letters = value.count { it.isLetterOrDigit() }
         val odd = value.count { it.code in 0x80..0x9F || it == '锟' || it == '烫' || it == '屯' }
-        return letters == 0 || (value.length >= 4 && odd >= 2)
+        val mojibakeMarkers = listOf("鐢", "鏂", "绔", "鍚", "浣", "鎴", "瀹", "閿", "鍒", "绋", "鏃", "鐩", "鍗", "鍙", "缁", "鍦")
+        val mojibakeCount = mojibakeMarkers.count(value::contains)
+        return letters == 0 || (value.length >= 4 && odd >= 2) || mojibakeCount >= 2
     }
 
     private fun toChineseTitle(source: String): String {
@@ -132,6 +135,31 @@ object NesGameCatalog {
             "shadow of the ninja" to "忍者龙牙",
             "life force" to "沙罗曼蛇",
             "solomon's key" to "所罗门之钥",
+            "the legend of zelda" to "塞尔达传说",
+            "zelda ii" to "林克的冒险",
+            "kid icarus" to "光神话",
+            "ghosts 'n goblins" to "魔界村",
+            "ghosts n goblins" to "魔界村",
+            "milon's secret castle" to "米隆的城堡",
+            "little nemo" to "小尼莫",
+            "the goonies" to "七宝奇谋",
+            "city connection" to "城市连接",
+            "wrecking crew" to "拆屋工",
+            "blaster master" to "超惑星战记",
+            "star soldier" to "星际战士",
+            "star force" to "星际力量",
+            "twinbee" to "兵蜂",
+            "power blade" to "特救指令",
+            "journey to silius" to "暗夜骑士",
+            "darkwing duck" to "狡猾飞天德",
+            "bucky o'hare" to "巴基·奥黑尔",
+            "little samson" to "小小萨姆森",
+            "super dodge ball" to "热血高校躲避球",
+            "nintendo world cup" to "热血足球",
+            "bionic commando" to "赤影战士",
+            "captain tsubasa" to "天使之翼",
+            "strider" to "出击飞龙",
+            "renegade" to "热血硬派",
             "battle city" to "坦克大战",
             "contra" to "魂斗罗",
             "super mario bros" to "超级马里奥兄弟",
