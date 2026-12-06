@@ -347,7 +347,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 
     // 目录持续巡检：下载回调漏报、从文件管理器放入 ROM、返回应用时均可自动补入。
-    LaunchedEffect(directory) {
+    LaunchedEffect(directory, importingGames) {
         while (true) {
             val found = directory.listFiles()?.filter { file ->
                 file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
@@ -359,9 +359,11 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }.getOrDefault(false)
             }.orEmpty()
-            found.forEach { file ->
-                if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
-                    games.add(0, file)
+            if (!importingGames) {
+                found.forEach { file ->
+                    if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
+                        games.add(0, file)
+                    }
                 }
             }
             delay(1500)
@@ -474,7 +476,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Triple(importedFiles, skipped, failures)
                     }
                     result.first.forEach { (file, identity) ->
-                        games.add(file)
+                        if (games.none { it.absolutePath == file.absolutePath }) games.add(file)
                         gameIdentityMap[file.absolutePath] = identity
                     }
                     val imported = result.first.size
