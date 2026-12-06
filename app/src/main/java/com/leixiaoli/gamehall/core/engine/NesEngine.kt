@@ -80,9 +80,12 @@ class NesEngine private constructor() {
         // Set up AudioTrack at the core's native sample rate.
         startAudio(NesNative.audioSampleRate().takeIf { it > 0 } ?: 44100)
 
+        val coreFrameRate = NesNative.frameRate().takeIf { it in 40.0..70.0 } ?: 60.0988
+        val framePeriodNs = (1_000_000_000.0 / coreFrameRate).toLong()
         running.set(true)
         thread = thread(name = "nescore-loop", isDaemon = true) {
             var frameCounter = 0
+            var nextFrameNs = System.nanoTime()
             while (running.get()) {
                 if (_paused) {
                     // Paused: drain audio to prevent buffer overflow, but don't step the core
@@ -93,8 +96,6 @@ class NesEngine private constructor() {
                     try { Thread.sleep(16) } catch (_: InterruptedException) { break }
                     continue
                 }
-
-                val t0 = System.nanoTime()
 
                 val rawPad = padBits.get()
                 val activeTurboMask = turboMask.get()
@@ -121,15 +122,22 @@ class NesEngine private constructor() {
 
                 onFrame()
 
-                // Pace to ~60fps (NTSC) unless fast-forward
-                val targetNs = if (_fastForward) 1_000_000L else 1_000_000_000L / 60
-                val elapsed = System.nanoTime() - t0
-                val sleep = targetNs - elapsed
-                if (sleep > 0) {
-                    try {
-                        Thread.sleep(sleep / 1_000_000, (sleep % 1_000_000).toInt())
-                    } catch (_: InterruptedException) {
-                        break
+                // Pace against the exact timing reported by FCEUmm (NTSC ~60.1,
+                // PAL ~50.0). EGL swap interval is disabled so presentation cannot
+                // block the emulation thread at an incompatible TV refresh rate.
+                if (_fastForward) {
+                    try { Thread.sleep(1) } catch (_: InterruptedException) { break }
+                } else {
+                    nextFrameNs += framePeriodNs
+                    val now = System.nanoTime()
+                    val remaining = nextFrameNs - now
+                    if (remaining > 0L) {
+                        try {
+                            Thread.sleep(remaining / 1_000_000L, (remaining % 1_000_000L).toInt())
+                        } catch (_: InterruptedException) { break }
+                    } else if (-remaining > framePeriodNs * 2L) {
+                        // Do not enter a catch-up spiral after a long frame or resume.
+                        nextFrameNs = now
                     }
                 }
             }
