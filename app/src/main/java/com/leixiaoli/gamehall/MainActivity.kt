@@ -1,6 +1,10 @@
 package com.leixiaoli.gamehall
 
 import android.content.Context
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.InputDevice
+import com.leixiaoli.gamehall.core.input.GamepadInputRouter
 import android.webkit.WebChromeClient
 import android.webkit.CookieManager
 import android.webkit.WebViewClient
@@ -109,6 +113,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (GamepadInputRouter.dispatchKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (GamepadInputRouter.dispatchGenericMotionEvent(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -593,12 +607,30 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var error by remember { mutableStateOf<String?>(null) }
     var showCheats by remember { mutableStateOf(false) }
     var showControlSettings by remember { mutableStateOf(false) }
+    var showGamepadMapping by remember { mutableStateOf(false) }
+    var learningGamepadTarget by remember { mutableStateOf<String?>(null) }
     var showVideoLayoutSettings by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showPauseMenu by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var pauseMessage by remember { mutableStateOf("游戏已暂停") }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
+    val gamepadPrefs = remember(game.absolutePath) {
+        context.getSharedPreferences("gamepad_map_" + game.absolutePath.hashCode(), Context.MODE_PRIVATE)
+    }
+    val gamepadTargets = listOf("A", "B", "START", "SELECT")
+    fun defaultGamepadKey(target: String): Int = when (target) {
+        "A" -> KeyEvent.KEYCODE_BUTTON_A
+        "B" -> KeyEvent.KEYCODE_BUTTON_B
+        "START" -> KeyEvent.KEYCODE_BUTTON_START
+        else -> KeyEvent.KEYCODE_BUTTON_SELECT
+    }
+    fun mappedGamepadKey(target: String): Int =
+        gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
+    fun gamepadKeyLabel(target: String): String {
+        val code = mappedGamepadKey(target)
+        return if (code < 0) "未设置" else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
+    }
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
     BackHandler {
         when {
@@ -681,9 +713,88 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         if (pressed["DOWN"] == true) value = value or DOWN
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
+        // Physical gamepad inputs bypass the touchscreen turbo-button semantics.
+        if (pressed["PAD_A"] == true) value = value or A
+        if (pressed["PAD_B"] == true) value = value or B
         bits.set(value)
         engine.setTurboMask((if (pressed["A"] == true) B else 0) or (if (pressed["B"] == true) A else 0))
         engine.setPad1(value)
+    }
+
+    DisposableEffect(game) {
+        val axisKeys = listOf("AXIS_UP", "AXIS_DOWN", "AXIS_LEFT", "AXIS_RIGHT")
+        GamepadInputRouter.keyListener = { keyCode, isDown ->
+            if (learningGamepadTarget != null && isDown) {
+                val target = learningGamepadTarget!!
+                gamepadTargets.forEach { existing ->
+                    if (mappedGamepadKey(existing) == keyCode) {
+                        gamepadPrefs.edit().putInt("key_" + existing, -1).apply()
+                    }
+                }
+                gamepadPrefs.edit().putInt("key_" + target, keyCode).apply()
+                learningGamepadTarget = null
+                Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
+                true
+            } else {
+                val direction = when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> "UP"
+                    KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
+                    KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
+                    else -> null
+                }
+                val target = gamepadTargets.firstOrNull { mappedGamepadKey(it) == keyCode }
+                when {
+                    direction != null -> { update(direction, isDown, 0); true }
+                    target != null -> {
+                        val key = when (target) {
+                            "A" -> "PAD_A"
+                            "B" -> "PAD_B"
+                            else -> target
+                        }
+                        update(key, isDown, 0)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        GamepadInputRouter.axisListener = { rawX, rawY ->
+            val x = rawX.coerceIn(-1f, 1f)
+            val y = rawY.coerceIn(-1f, 1f)
+            axisKeys.forEach { pressed[it] = false }
+            if (x < -0.55f) pressed["AXIS_LEFT"] = true
+            if (x > 0.55f) pressed["AXIS_RIGHT"] = true
+            if (y < -0.55f) pressed["AXIS_UP"] = true
+            if (y > 0.55f) pressed["AXIS_DOWN"] = true
+            var value = 0
+            if (pressed["AXIS_UP"] == true) value = value or UP
+            if (pressed["AXIS_DOWN"] == true) value = value or DOWN
+            if (pressed["AXIS_LEFT"] == true) value = value or LEFT
+            if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
+            // Preserve simultaneously held D-pad and face buttons.
+            if (pressed["UP"] == true) value = value or UP
+            if (pressed["DOWN"] == true) value = value or DOWN
+            if (pressed["LEFT"] == true) value = value or LEFT
+            if (pressed["RIGHT"] == true) value = value or RIGHT
+            if (pressed["PAD_A"] == true) value = value or A
+            if (pressed["PAD_B"] == true) value = value or B
+            if (pressed["START"] == true) value = value or START
+            if (pressed["SELECT"] == true) value = value or SELECT
+            bits.set(value)
+            engine.setPad1(value)
+            true
+        }
+        onDispose {
+            GamepadInputRouter.keyListener = null
+            GamepadInputRouter.axisListener = null
+            axisKeys.forEach { pressed[it] = false }
+            update("PAD_A", false, 0)
+            update("PAD_B", false, 0)
+            update("START", false, 0)
+            update("SELECT", false, 0)
+            axisKeys.forEach { pressed.remove(it) }
+        }
     }
 
     LaunchedEffect(game) {
@@ -903,6 +1014,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         )
                         Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
+                        TextButton(onClick = {
+                            showControlSettings = false
+                            showGamepadMapping = true
+                        }) { Text("蓝牙手柄按键映射与学习  →") }
                         listOf("A", "B", "C", "D", "START", "SELECT").forEach { key ->
                             val value = buttonScale[key] ?: 1f
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -968,6 +1083,60 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     }
                 },
                 confirmButton = { TextButton(onClick = { showControlSettings = false }) { Text("完成") } }
+            )
+        }
+        if (showGamepadMapping) {
+            val connectedNames = InputDevice.getDeviceIds().mapNotNull { id ->
+                InputDevice.getDevice(id)?.let { device ->
+                    val sources = device.sources
+                    if ((sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                        (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) device.name else null
+                }
+            }.distinct()
+            AlertDialog(
+                onDismissRequest = { showGamepadMapping = false; learningGamepadTarget = null },
+                title = { Text("蓝牙 / USB 手柄映射") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Text(
+                            if (connectedNames.isEmpty()) "尚未检测到实体游戏手柄。请先在 Android 蓝牙设置中配对并连接。" else "已识别手柄：" + connectedNames.joinToString("、"),
+                            color = if (connectedNames.isEmpty()) Color(0xFFB7791F) else Color(0xFF16834A),
+                            fontSize = 12.sp
+                        )
+                        Text("按键学习：点击某个游戏功能的学习按钮，再按下手柄上想分配的实体按键。", fontSize = 12.sp)
+                        gamepadTargets.forEach { target ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    when (target) { "A" -> "游戏 A"; "B" -> "游戏 B"; "START" -> "开始"; else -> "选择" },
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(gamepadKeyLabel(target), fontSize = 11.sp, color = Color(0xFF7B8798), modifier = Modifier.padding(end = 8.dp))
+                                TextButton(onClick = { learningGamepadTarget = target }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "学习")
+                                }
+                            }
+                        }
+                        if (learningGamepadTarget != null) {
+                            Text("正在等待输入：${learningGamepadTarget}。按下实体手柄按键即可完成。", color = Color(0xFF16834A), fontSize = 12.sp)
+                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                        }
+                        Text("左摇杆自动控制方向；十字键也可直接控制方向。方向摇杆死区为 0.55，防止轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
+                        TextButton(onClick = {
+                            gamepadPrefs.edit()
+                                .putInt("key_A", KeyEvent.KEYCODE_BUTTON_A)
+                                .putInt("key_B", KeyEvent.KEYCODE_BUTTON_B)
+                                .putInt("key_START", KeyEvent.KEYCODE_BUTTON_START)
+                                .putInt("key_SELECT", KeyEvent.KEYCODE_BUTTON_SELECT)
+                                .apply()
+                            learningGamepadTarget = null
+                        }) { Text("恢复默认映射") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null }) { Text("完成") } }
             )
         }
         if (showVideoLayoutSettings) {
