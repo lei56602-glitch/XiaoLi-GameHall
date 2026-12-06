@@ -12,7 +12,7 @@ class GameEngineFacade(context: Context, game: File) {
 
     fun ensureLoaded(): Boolean = if (arcade) arcadeEngine.ensureLoaded() else nesEngine.ensureLoaded()
     fun loadRom(game: File, systemDir: String, saveDir: String, onFrame: () -> Unit): Boolean =
-        if (arcade) arcadeEngine.loadRom(game, systemDir, saveDir, onFrame)
+        if (arcade) arcadeEngine.loadRom(game, game.parentFile?.absolutePath ?: systemDir, saveDir, onFrame)
         else nesEngine.loadRom(game, systemDir, saveDir, onFrame)
 
     fun setSurface(surface: Surface?) { if (arcade) arcadeEngine.setSurface(surface) else nesEngine.setSurface(surface) }
