@@ -247,12 +247,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             context.contentResolver.openInputStream(localUri)?.use { input ->
                                 temporary.outputStream().use { output -> input.copyTo(output) }
                             } ?: error("无法读取系统下载文件")
-                            val valid = temporary.inputStream().use {
-                                val header = ByteArray(4)
-                                it.read(header) == 4 && header[0] == 0x4E.toByte() &&
-                                    header[1] == 0x45.toByte() && header[2] == 0x53.toByte() &&
-                                    header[3] == 0x1A.toByte()
-                            }
+                            val valid = temporary.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
                             if (!valid) error("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
                             val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
                             if (!temporary.renameTo(target)) {
@@ -306,7 +301,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     }.getOrDefault(false)
             }.orEmpty()
             found.forEach { file ->
-                if (games.none { it.absolutePath == file.absolutePath || runCatching { NesGameCatalog.sameRom(it, file) }.getOrDefault(false) }) {
+                if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
                     games.add(0, file)
                 }
             }
@@ -331,11 +326,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     context.contentResolver.openInputStream(localUri)?.use { input ->
                         temp.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("无法读取系统下载文件")
-                    val valid = temp.inputStream().use { input ->
-                        val h = ByteArray(4)
-                        input.read(h) == 4 && h[0] == 0x4E.toByte() &&
-                            h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
-                    }
+                    val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
                     if (!valid) error("下载内容不是 NES 游戏文件")
                     val target = uniqueFile(directory, normalizedNesFileName(name))
                     if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
@@ -380,10 +371,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             target.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("无法读取文件")
-                        val valid = target.inputStream().use {
-                            val header = ByteArray(4)
-                            it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
-                        }
+                        val valid = target.inputStream().use { input -> NesRomFormat.hasValidHeader(input.readNBytes(4)) }
                         if (!valid) {
                             target.delete()
                             createdFile = null
