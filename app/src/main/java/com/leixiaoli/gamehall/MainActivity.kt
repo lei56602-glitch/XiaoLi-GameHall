@@ -1234,6 +1234,11 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 if (kotlin.math.max(kotlin.math.abs(x), kotlin.math.abs(y)) >= 0.65f) {
                     val mapping = if (kotlin.math.abs(x) >= kotlin.math.abs(y)) "X" + if (x < 0f) "-" else "+"
                         else "Y" + if (y < 0f) "-" else "+"
+                    listOf("UP", "DOWN", "LEFT", "RIGHT").filter { it != learningTarget }.forEach { existing ->
+                        if (mappedAxisMapping(existing, descriptor) == mapping) {
+                            gamepadOverridePrefs.edit().putString("device_${descriptor}_axis_${existing}", "disabled").apply()
+                        }
+                    }
                     gamepadOverridePrefs.edit().putString("device_${descriptor}_axis_${learningTarget}", mapping).apply()
                     learningGamepadAxisTarget = null
                     Toast.makeText(context, "本游戏摇杆方向已保存：$mapping", Toast.LENGTH_SHORT).show()
