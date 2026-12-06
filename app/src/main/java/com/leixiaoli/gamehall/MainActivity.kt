@@ -1,6 +1,15 @@
 package com.leixiaoli.gamehall
 
 import android.content.Context
+import android.webkit.WebChromeClient
+import android.webkit.WebViewClient
+import android.webkit.WebView
+import android.webkit.URLUtil
+import android.os.Environment
+import android.os.Build
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
+import android.app.DownloadManager
 import android.widget.Toast
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -336,6 +345,27 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
+                "下载" -> {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("游戏下载", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("返回游戏库", color = Color(0xFF24C8DA), fontSize = 13.sp,
+                                modifier = Modifier.clickable { selectedTab = "游戏库" }.padding(8.dp))
+                        }
+                        GameDownloadPage(
+                            url = GAME_DOWNLOAD_URL,
+                            gameDirectory = directory,
+                            onDownloaded = { file ->
+                                if (games.none { it.absolutePath == file.absolutePath }) games.add(file)
+                                Toast.makeText(context, "下载完成，已加入游戏库：${cleanGameName(file)}", Toast.LENGTH_LONG).show()
+                            },
+                            onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                        )
+                    }
+                }
                 "存档" -> {
                     val saveDirectory = File(context.filesDir, "saves")
                     val saves = saveDirectory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
@@ -420,6 +450,101 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     } else {
         PlayerScreen(game = currentGame!!, eightDirectionMode = eightDirectionMode, onExit = { currentGame = null })
     }
+}
+
+@Composable
+private fun GameDownloadPage(
+    url: String,
+    gameDirectory: File,
+    onDownloaded: (File) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val context = LocalContext.current.applicationContext
+    val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
+    var activeDownloadId by remember { mutableStateOf<Long?>(null) }
+
+    DisposableEffect(manager, gameDirectory) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (id <= 0L || id != activeDownloadId) return
+                manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            val localUri = Uri.parse(cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)))
+                            val fileName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: "game.nes"
+                            try {
+                                if (!fileName.endsWith(".nes", true)) error("只支持直接下载 .nes 游戏文件")
+                                val target = uniqueFile(gameDirectory, fileName)
+                                context.contentResolver.openInputStream(localUri)?.use { input ->
+                                    target.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("无法读取下载文件")
+                                val valid = target.inputStream().use {
+                                    val header = ByteArray(4)
+                                    it.read(header) == 4 && header.contentEquals(byteArrayOf(0x4E, 0x45, 0x53, 0x1A))
+                                }
+                                if (!valid) {
+                                    target.delete()
+                                    error("文件校验失败：下载内容不是有效的 NES 游戏")
+                                }
+                                manager.remove(id)
+                                onDownloaded(target)
+                            } catch (e: Exception) {
+                                onMessage(e.localizedMessage ?: "下载文件处理失败")
+                            }
+                        } else if (status == DownloadManager.STATUS_FAILED) {
+                            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                            onMessage("下载失败，错误代码：$reason")
+                        }
+                    }
+                }
+                activeDownloadId = null
+            }
+        }
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(Color(0xFF202735), RoundedCornerShape(16.dp)),
+        factory = { viewContext ->
+            WebView(viewContext).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webViewClient = WebViewClient()
+                webChromeClient = WebChromeClient()
+                setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                    if (activeDownloadId != null) {
+                        onMessage("已有下载任务正在进行")
+                    } else {
+                        runCatching {
+                            val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                            if (!fileName.endsWith(".nes", true)) {
+                                onMessage("当前下载项不是 .nes 游戏文件")
+                            } else {
+                                val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                    .setTitle(fileName)
+                                    .setDescription("小李游戏厅游戏文件")
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setAllowedOverMetered(true)
+                                    .setAllowedOverRoaming(false)
+                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                activeDownloadId = manager.enqueue(request)
+                                onMessage("已开始下载：$fileName")
+                            }
+                        }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
+                    }
+                }
+                loadUrl(url)
+            }
+        },
+        update = { webView -> if (webView.url == null) webView.loadUrl(url) }
+    )
 }
 
 private fun cleanGameName(file: File): String {
