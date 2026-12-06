@@ -60,6 +60,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -781,7 +782,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             color = if (connectedControllers.isEmpty()) Color(0xFFFFC36A) else Color(0xFF53E0A5), fontSize = 13.sp)
                         if (connectedControllers.isNotEmpty()) {
                             Text("选择要配置的实体手柄（映射按设备分别保存）：", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 connectedControllers.forEach { device ->
                                     val descriptor = controllerProfileId(device)
                                     TextButton(onClick = { selectedGamepadDescriptor = descriptor }) {
@@ -790,7 +791,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 }
                             }
                         }
-                        Text("当前配置：${selectedGamepadDescriptor}", color = Color(0xFF9BA8BC), fontSize = 11.sp)
+                        val selectedControllerName = connectedControllers.firstOrNull { controllerProfileId(it) == selectedGamepadDescriptor }?.name
+                        Text("当前配置：${selectedControllerName ?: if (selectedGamepadDescriptor == "default") "全局默认" else selectedGamepadDescriptor}", color = Color(0xFF9BA8BC), fontSize = 11.sp)
                         TextButton(onClick = {
                             runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
                                 .onFailure { Toast.makeText(context, "无法打开系统蓝牙设置", Toast.LENGTH_SHORT).show() }
