@@ -191,7 +191,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             }
         }
     }
-    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
         "UP" -> KeyEvent.KEYCODE_DPAD_UP
         "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
@@ -199,8 +199,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
         "A" -> KeyEvent.KEYCODE_BUTTON_A
         "B" -> KeyEvent.KEYCODE_BUTTON_B
-        "X" -> KeyEvent.KEYCODE_BUTTON_X
-        "Y" -> KeyEvent.KEYCODE_BUTTON_Y
+        "C" -> KeyEvent.KEYCODE_BUTTON_X
+        "D" -> KeyEvent.KEYCODE_BUTTON_Y
         "L" -> KeyEvent.KEYCODE_BUTTON_L1
         "R" -> KeyEvent.KEYCODE_BUTTON_R1
         "START" -> KeyEvent.KEYCODE_BUTTON_START
@@ -227,7 +227,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     fun gamepadTargetLabel(target: String): String = when(target) {
         "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
-        "A" -> "A 键"; "B" -> "B 键"; "X" -> "X 键"; "Y" -> "Y 键"
+        "A" -> "A 键（连发射击）"; "B" -> "B 键（连发跳跃）"; "C" -> "C 键（单发射击）"; "D" -> "D 键（单次跳跃）"
         "L" -> "L 键"; "R" -> "R 键"; "START" -> "开始"; else -> "选择"
     }
     val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
@@ -337,7 +337,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 selectedTab = "游戏库"
                                 Toast.makeText(context, "下载完成，已识别并加入游戏库：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
                             }
-                            downloadManager.remove(id)
+                            // Keep the completed file in Downloads/XiaoLiGameHall; the verified ROM is also copied into the in-app library.
                         } catch (e: Exception) {
                             temporary?.delete()
                             Toast.makeText(context, e.localizedMessage ?: "下载文件处理失败", Toast.LENGTH_LONG).show()
@@ -417,7 +417,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         selectedTab = "游戏库"
                         Toast.makeText(context, "已恢复下载并识别游戏：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
                     }
-                    downloadManager.remove(id)
+                    // Keep the completed file in Downloads/XiaoLiGameHall; the verified ROM is also copied into the in-app library.
                     downloadPrefs.edit().remove("pending_id").apply()
                     pendingDownloadId = null
                 } catch (e: Exception) {
@@ -1094,7 +1094,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         context.getSharedPreferences("gamepad_map_override_${game.absolutePath.hashCode()}", Context.MODE_PRIVATE)
     }
     var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
-    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
         "UP" -> KeyEvent.KEYCODE_DPAD_UP
         "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
@@ -1102,8 +1102,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
         "A" -> KeyEvent.KEYCODE_BUTTON_A
         "B" -> KeyEvent.KEYCODE_BUTTON_B
-        "X" -> KeyEvent.KEYCODE_BUTTON_X
-        "Y" -> KeyEvent.KEYCODE_BUTTON_Y
+        "C" -> KeyEvent.KEYCODE_BUTTON_X
+        "D" -> KeyEvent.KEYCODE_BUTTON_Y
         "L" -> KeyEvent.KEYCODE_BUTTON_L1
         "R" -> KeyEvent.KEYCODE_BUTTON_R1
         "START" -> KeyEvent.KEYCODE_BUTTON_START
@@ -1207,9 +1207,6 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         if (pressed["AXIS_DOWN"] == true) value = value or DOWN
         if (pressed["AXIS_LEFT"] == true) value = value or LEFT
         if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
-        // Physical gamepad inputs bypass the touchscreen turbo-button semantics.
-        if (pressed["PAD_A"] == true) value = value or A
-        if (pressed["PAD_B"] == true) value = value or B
         bits.set(value)
         engine.setTurboMask((if (pressed["A"] == true) B else 0) or (if (pressed["B"] == true) A else 0))
         engine.setPad1(value)
@@ -1243,8 +1240,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 val target = gamepadTargets.firstOrNull { mappedGamepadKey(it, descriptor) == keyCode }
                 if (target != null) {
                     val key = when (target) {
-                        "A", "X" -> "PAD_A"
-                        "B", "Y" -> "PAD_B"
+                        "A", "B", "C", "D" -> target
                         "L" -> "SELECT"
                         "R" -> "START"
                         else -> target
@@ -1298,8 +1294,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             GamepadInputRouter.deviceKeyListener = null
             GamepadInputRouter.deviceAxisListener = null
             axisKeys.forEach { pressed[it] = false }
-            update("PAD_A", false, 0)
-            update("PAD_B", false, 0)
+            listOf("A", "B", "C", "D").forEach { update(it, false, 0) }
             update("START", false, 0)
             update("SELECT", false, 0)
             axisKeys.forEach { pressed.remove(it) }
