@@ -713,6 +713,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         if (pressed["DOWN"] == true) value = value or DOWN
         if (pressed["LEFT"] == true) value = value or LEFT
         if (pressed["RIGHT"] == true) value = value or RIGHT
+        if (pressed["AXIS_UP"] == true) value = value or UP
+        if (pressed["AXIS_DOWN"] == true) value = value or DOWN
+        if (pressed["AXIS_LEFT"] == true) value = value or LEFT
+        if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
         // Physical gamepad inputs bypass the touchscreen turbo-button semantics.
         if (pressed["PAD_A"] == true) value = value or A
         if (pressed["PAD_B"] == true) value = value or B
@@ -767,22 +771,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
             if (x > 0.55f) pressed["AXIS_RIGHT"] = true
             if (y < -0.55f) pressed["AXIS_UP"] = true
             if (y > 0.55f) pressed["AXIS_DOWN"] = true
-            var value = 0
-            if (pressed["AXIS_UP"] == true) value = value or UP
-            if (pressed["AXIS_DOWN"] == true) value = value or DOWN
-            if (pressed["AXIS_LEFT"] == true) value = value or LEFT
-            if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
-            // Preserve simultaneously held D-pad and face buttons.
-            if (pressed["UP"] == true) value = value or UP
-            if (pressed["DOWN"] == true) value = value or DOWN
-            if (pressed["LEFT"] == true) value = value or LEFT
-            if (pressed["RIGHT"] == true) value = value or RIGHT
-            if (pressed["PAD_A"] == true) value = value or A
-            if (pressed["PAD_B"] == true) value = value or B
-            if (pressed["START"] == true) value = value or START
-            if (pressed["SELECT"] == true) value = value or SELECT
-            bits.set(value)
-            engine.setPad1(value)
+            update("AXIS_REFRESH", false, 0)
             true
         }
         onDispose {
