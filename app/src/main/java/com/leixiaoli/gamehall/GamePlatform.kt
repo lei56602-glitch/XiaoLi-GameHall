@@ -19,7 +19,12 @@ object GamePlatformDetector {
         else -> null
     }
 
+    fun isKnownArcadeBios(fileName: String): Boolean =
+        fileName.substringAfterLast('/').substringAfterLast('.').lowercase() in
+            setOf("pgm", "neogeo", "qsound", "cps2", "cps3", "ym2610", "ym2203", "ym2608")
+
     fun isArcadeRomSet(file: File): Boolean {
+        if (isKnownArcadeBios(file.name)) return false
         if (!file.isFile || file.length() < 22L || file.length() > 1024L * 1024L * 1024L) return false
         return runCatching {
             ZipFile(file).use { zip ->
@@ -70,4 +75,15 @@ object GamePlatformDetector {
             .trim()
             .ifBlank { "未识别街机游戏" }
     }
+}
+
+internal fun normalizedGameFileName(name: String, isArcade: Boolean): String {
+    val leaf = name.substringBefore('?').substringBefore('#')
+        .substringAfterLast('/').substringAfterLast(92.toChar())
+    val base = leaf.substringBeforeLast('.', leaf).trim()
+        .ifBlank { (if (isArcade) "ARCADE_" else "FC_") + System.currentTimeMillis() }
+    val safeBase = base.map { ch ->
+        if (ch.code < 32 || ch.code in setOf(47, 92, 58, 42, 63, 34, 60, 62, 124)) '_' else ch
+    }.joinToString("").take(100)
+    return "$safeBase.${if (isArcade) "zip" else "nes"}"
 }
