@@ -76,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -165,6 +166,135 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
     var gameQuery by remember { mutableStateOf("") }
+    val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
+    var pendingDownloadId by remember {
+        mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
+    }
+    val downloadManager = remember {
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    }
+
+    // 下载监听固定在游戏库根页面，不随“下载”标签离开而注销。
+    DisposableEffect(context, directory, pendingDownloadId) {
+        val expectedId = pendingDownloadId
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (id <= 0L || id != expectedId) return
+                downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                        val localText = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
+                        val suggestedName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
+                            ?: ("FC_" + System.currentTimeMillis() + ".nes")
+                        var temporary: File? = null
+                        try {
+                            val localUri = Uri.parse(localText)
+                            directory.mkdirs()
+                            temporary = File.createTempFile("incoming_", ".download", directory)
+                            context.contentResolver.openInputStream(localUri)?.use { input ->
+                                temporary.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("无法读取系统下载文件")
+                            val valid = temporary.inputStream().use {
+                                val header = ByteArray(4)
+                                it.read(header) == 4 && header[0] == 0x4E.toByte() &&
+                                    header[1] == 0x45.toByte() && header[2] == 0x53.toByte() &&
+                                    header[3] == 0x1A.toByte()
+                            }
+                            if (!valid) error("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
+                            val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
+                            if (!temporary.renameTo(target)) {
+                                temporary.copyTo(target, overwrite = false)
+                                temporary.delete()
+                            }
+                            temporary = null
+                            val existing = games.indexOfFirst { it.name.equals(target.name, true) }
+                            if (existing >= 0) games[existing] = target else games.add(0, target)
+                            gameQuery = ""
+                            downloadManager.remove(id)
+                            Toast.makeText(context, "下载完成，已加入已导入游戏：${cleanGameName(target)}", Toast.LENGTH_LONG).show()
+                        } catch (e: Exception) {
+                            temporary?.delete()
+                            Toast.makeText(context, e.localizedMessage ?: "下载文件处理失败", Toast.LENGTH_LONG).show()
+                        }
+                        downloadPrefs.edit().remove("pending_id").apply()
+                        pendingDownloadId = null
+                    } else if (status == DownloadManager.STATUS_FAILED) {
+                        val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        Toast.makeText(context, "下载失败，错误代码：$reason", Toast.LENGTH_LONG).show()
+                        downloadPrefs.edit().remove("pending_id").apply()
+                        pendingDownloadId = null
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else context.registerReceiver(receiver, filter)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    // 目录持续巡检：下载回调漏报、从文件管理器放入 ROM、返回应用时均可自动补入。
+    LaunchedEffect(directory) {
+        while (true) {
+            val found = directory.listFiles()?.filter { file ->
+                file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
+                    runCatching {
+                        file.inputStream().use { input ->
+                            val h = ByteArray(4)
+                            input.read(h) == 4 && h[0] == 0x4E.toByte() &&
+                                h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
+                        }
+                    }.getOrDefault(false)
+            }.orEmpty()
+            found.forEach { file ->
+                if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
+                    games.add(0, file)
+                }
+            }
+            delay(1500)
+        }
+    }
+
+    // 应用在下载完成时若曾被系统回收，重新打开后查询未完成任务并补处理。
+    LaunchedEffect(pendingDownloadId) {
+        val id = pendingDownloadId ?: return@LaunchedEffect
+        delay(500)
+        downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+            if (cursor.moveToFirst() &&
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+            ) {
+                val localUri = Uri.parse(cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)))
+                val name = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
+                    ?: ("FC_" + System.currentTimeMillis() + ".nes")
+                var temp: File? = null
+                try {
+                    temp = File.createTempFile("resume_", ".download", directory)
+                    context.contentResolver.openInputStream(localUri)?.use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("无法读取系统下载文件")
+                    val valid = temp.inputStream().use { input ->
+                        val h = ByteArray(4)
+                        input.read(h) == 4 && h[0] == 0x4E.toByte() &&
+                            h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
+                    }
+                    if (!valid) error("下载内容不是 NES 游戏文件")
+                    val target = uniqueFile(directory, normalizedNesFileName(name))
+                    if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
+                    temp = null
+                    if (games.none { it.name.equals(target.name, true) }) games.add(0, target)
+                    downloadManager.remove(id)
+                    downloadPrefs.edit().remove("pending_id").apply()
+                    pendingDownloadId = null
+                    Toast.makeText(context, "已恢复下载并加入游戏库：${cleanGameName(target)}", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    temp?.delete()
+                    Toast.makeText(context, e.localizedMessage ?: "恢复下载处理失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -366,14 +496,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         GameDownloadPage(
                             url = GAME_DOWNLOAD_URL,
                             gameDirectory = directory,
-                            onDownloaded = { file ->
-                                val existingIndex = games.indexOfFirst {
-                                    it.absolutePath == file.absolutePath || it.name.equals(file.name, ignoreCase = true)
-                                }
-                                if (existingIndex >= 0) games[existingIndex] = file else games.add(0, file)
-                                gameQuery = ""
-                                selectedTab = "游戏库"
-                                Toast.makeText(context, "下载完成，已加入已导入游戏：${cleanGameName(file)}", Toast.LENGTH_LONG).show()
+                            onDownloadStarted = { id ->
+                                pendingDownloadId = id
+                                downloadPrefs.edit().putLong("pending_id", id).apply()
+                                Toast.makeText(context, "下载已开始，完成后会自动加入已导入游戏", Toast.LENGTH_LONG).show()
                             },
                             onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                         )
@@ -468,68 +594,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 @Composable
 private fun GameDownloadPage(
     url: String,
-    gameDirectory: File,
-    onDownloaded: (File) -> Unit,
+    onDownloadStarted: (Long) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     var activeDownloadId by remember { mutableStateOf<Long?>(null) }
-
-    DisposableEffect(manager, gameDirectory) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (id <= 0L || id != activeDownloadId) return
-                manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            val localUri = Uri.parse(cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)))
-                            val suggestedName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: ("FC_" + System.currentTimeMillis() + ".nes")
-                            var temporary: File? = null
-                            try {
-                                gameDirectory.mkdirs()
-                                temporary = File.createTempFile("incoming_", ".download", gameDirectory)
-                                context.contentResolver.openInputStream(localUri)?.use { input ->
-                                    temporary.outputStream().use { output -> input.copyTo(output) }
-                                } ?: error("无法读取系统下载文件")
-                                val valid = temporary.inputStream().use {
-                                    val header = ByteArray(4)
-                                    it.read(header) == 4 &&
-                                        header[0] == 0x4E.toByte() &&
-                                        header[1] == 0x45.toByte() &&
-                                        header[2] == 0x53.toByte() &&
-                                        header[3] == 0x1A.toByte()
-                                }
-                                if (!valid) error("下载内容不是 NES 游戏文件（可能下载到网页或压缩包）")
-                                val targetName = normalizedNesFileName(suggestedName)
-                                val target = uniqueFile(gameDirectory, targetName)
-                                if (!temporary.renameTo(target)) {
-                                    temporary.copyTo(target, overwrite = false)
-                                    temporary.delete()
-                                }
-                                temporary = null
-                                manager.remove(id)
-                                onDownloaded(target)
-                            } catch (e: Exception) {
-                                temporary?.delete()
-                                onMessage(e.localizedMessage ?: "下载文件处理失败")
-                            }
-                        } else if (status == DownloadManager.STATUS_FAILED) {
-                            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                            onMessage("下载失败，错误代码：$reason")
-                        }
-                    }
-                }
-                activeDownloadId = null
-            }
-        }
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else context.registerReceiver(receiver, filter)
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
 
     AndroidView(
         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
@@ -556,8 +626,9 @@ private fun GameDownloadPage(
                                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
                             if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
                             CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
-                            activeDownloadId = manager.enqueue(request)
-                            onMessage("已开始下载：$fileName，完成后自动检查并加入游戏库")
+                            val id = manager.enqueue(request)
+                            activeDownloadId = id
+                            onDownloadStarted(id)
                         }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
                     }
                 }
