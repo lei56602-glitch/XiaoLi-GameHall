@@ -1098,49 +1098,174 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 @Composable
 private fun GameDownloadPage(
     url: String,
+    onSelectFolder: () -> Unit,
     onDownloadStarted: (Long) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     var activeDownloadId by remember { mutableStateOf<Long?>(null) }
+    val sources = remember {
+        mutableStateListOf<GameDownloadSource>().apply { addAll(GameDownloadSources.load(context)) }
+    }
+    var selectedSourceId by remember { mutableStateOf(GameDownloadSources.selectedId(context)) }
+    var draftName by remember { mutableStateOf("") }
+    var draftUrl by remember { mutableStateOf("") }
+    var editingSourceId by remember { mutableStateOf<String?>(null) }
+    var sourceError by remember { mutableStateOf<String?>(null) }
+    val activeSource = sources.firstOrNull { it.id == selectedSourceId && it.enabled }
+        ?: sources.firstOrNull { it.enabled }
+        ?: sources.first()
+    val activeUrl = activeSource.url
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
-            .background(Color(0xFF202735), RoundedCornerShape(16.dp)),
-        factory = { viewContext ->
-            WebView(viewContext).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
-                setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                    if (activeDownloadId != null) {
-                        onMessage("已有下载任务正在进行")
-                    } else {
-                        runCatching {
-                            val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                                .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                            val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                                .setTitle(fileName)
-                                .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
-                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                .setAllowedOverMetered(true)
-                                .setAllowedOverRoaming(false)
-                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
-                            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                            CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
-                            val id = manager.enqueue(request)
-                            activeDownloadId = id
-                            onDownloadStarted(id)
-                        }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
+    LaunchedEffect(activeSource.id) {
+        selectedSourceId = activeSource.id
+        GameDownloadSources.select(context, activeSource.id)
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().background(Color(0xFF202735), RoundedCornerShape(14.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("游戏下载源", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                sources.forEach { source ->
+                    if (source.enabled) {
+                        TextButton(onClick = {
+                            selectedSourceId = source.id
+                            GameDownloadSources.select(context, source.id)
+                        }) {
+                            Text((if (selectedSourceId == source.id) "● " else "○ ") + source.name,
+                                color = if (selectedSourceId == source.id) Color(0xFF55DCEB) else Color(0xFFCAD5E3),
+                                maxLines = 1)
+                        }
                     }
                 }
-                loadUrl(url)
             }
-        },
-        update = { webView -> if (webView.url == null) webView.loadUrl(url) }
-    )
+            sources.filterNot { it.builtIn }.forEach { source ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(source.name, color = Color(0xFFB8C5D6), modifier = Modifier.weight(1f), maxLines = 1)
+                    Checkbox(checked = source.enabled, onCheckedChange = { enabled ->
+                        val index = sources.indexOfFirst { it.id == source.id }
+                        if (index >= 0) {
+                            sources[index] = source.copy(enabled = enabled)
+                            GameDownloadSources.save(context, sources.toList())
+                        }
+                    })
+                    TextButton(onClick = {
+                        editingSourceId = source.id
+                        draftName = source.name
+                        draftUrl = source.url
+                        sourceError = null
+                    }) { Text("编辑") }
+                    TextButton(onClick = {
+                        sources.removeAll { it.id == source.id }
+                        if (selectedSourceId == source.id) selectedSourceId = "builtin-default"
+                        GameDownloadSources.save(context, sources.toList())
+                        GameDownloadSources.select(context, selectedSourceId)
+                    }) { Text("删除", color = Color(0xFFFF9A9A)) }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    modifier = Modifier.weight(0.8f),
+                    singleLine = true,
+                    label = { Text("源名称") }
+                )
+                OutlinedTextField(
+                    value = draftUrl,
+                    onValueChange = { draftUrl = it },
+                    modifier = Modifier.weight(1.4f),
+                    singleLine = true,
+                    label = { Text("游戏下载网址（HTTP/HTTPS）") }
+                )
+            }
+            if (!sourceError.isNullOrBlank()) Text(sourceError!!, color = Color(0xFFFF9A9A), fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    val name = draftName.trim().ifBlank { "自定义下载源" }.take(40)
+                    val address = draftUrl.trim()
+                    if (!GameDownloadSources.isValidUrl(address)) {
+                        sourceError = "网址格式不正确，请填写完整的 http:// 或 https:// 地址"
+                    } else {
+                        val id = editingSourceId
+                        if (id == null) {
+                            val source = GameDownloadSource(java.util.UUID.randomUUID().toString(), name, address)
+                            sources.add(source)
+                            selectedSourceId = source.id
+                        } else {
+                            val index = sources.indexOfFirst { it.id == id }
+                            if (index >= 0) sources[index] = sources[index].copy(name = name, url = address)
+                            selectedSourceId = id
+                        }
+                        GameDownloadSources.save(context, sources.toList())
+                        GameDownloadSources.select(context, selectedSourceId)
+                        draftName = ""
+                        draftUrl = ""
+                        editingSourceId = null
+                        sourceError = null
+                    }
+                }) { Text(if (editingSourceId == null) "添加下载源" else "保存修改") }
+                if (editingSourceId != null) {
+                    TextButton(onClick = { editingSourceId = null; draftName = ""; draftUrl = ""; sourceError = null }) {
+                        Text("取消编辑")
+                    }
+                }
+                TextButton(onClick = onSelectFolder) { Text("监测浏览器下载目录") }
+            }
+            Text(
+                "选中网址后会在下方打开。浏览器下载目录需由你授权；Android 的存储限制可能不允许授权系统 Download 根目录，可选择浏览器自己的子目录，或使用游戏库的手动导入。",
+                color = Color(0xFF98A7BB), fontSize = 11.sp
+            )
+        }
+
+        AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .background(Color(0xFF202735), RoundedCornerShape(16.dp)),
+            factory = { viewContext ->
+                WebView(viewContext).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    webViewClient = WebViewClient()
+                    webChromeClient = WebChromeClient()
+                    setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                        if (activeDownloadId != null) {
+                            onMessage("已有下载任务正在进行")
+                        } else {
+                            runCatching {
+                                val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                                    .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                                val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                    .setTitle(fileName)
+                                    .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setAllowedOverMetered(true)
+                                    .setAllowedOverRoaming(false)
+                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
+                                val id = manager.enqueue(request)
+                                activeDownloadId = id
+                                onDownloadStarted(id)
+                            }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
+                        }
+                    }
+                    loadUrl(activeUrl)
+                }
+            },
+            update = { webView ->
+                if (webView.url != activeUrl) webView.loadUrl(activeUrl)
+            }
+        )
+    }
 }
 
 private fun cleanGameName(file: File): String {
