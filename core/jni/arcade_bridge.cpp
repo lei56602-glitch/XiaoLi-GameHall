@@ -257,7 +257,6 @@ bool environment(unsigned command, void* data) {
             if (data) *static_cast<const char**>(data) = g_save_dir.c_str();
             return true;
         case RETRO_ENVIRONMENT_GET_CONTENT_DIRECTORY:
-        case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
             if (data) *static_cast<const char**>(data) = g_system_dir.c_str();
             return true;
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
