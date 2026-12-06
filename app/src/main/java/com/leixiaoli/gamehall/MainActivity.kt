@@ -460,12 +460,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).padding(vertical = 14.dp),
+                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("小李", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
-                        listOf("游戏库", "下载", "存档", "设置").forEach { tab ->
+                        listOf("游戏库", "下载", "存档", "手柄设置", "设置").forEach { tab ->
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp)
                                     .background(if (selectedTab == tab) Color(0xFF263B55) else Color.Transparent, RoundedCornerShape(14.dp))
@@ -473,9 +473,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Text(when(tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; else -> "⚙" },
+                                Text(when(tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                                     color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
-                                Text(tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                Text(if (tab == "手柄设置") "手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
                                     fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
@@ -778,14 +778,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("游戏库", "下载", "存档", "设置").forEach { tab ->
+                listOf("游戏库", "下载", "存档", "手柄设置", "设置").forEach { tab ->
                     Column(
                         Modifier.weight(1f).fillMaxHeight().clickable { selectedTab = tab },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            when (tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; else -> "⚙" },
+                            when (tab) { "游戏库" -> "▣"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                             color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA),
                             fontSize = 22.sp
                         )
