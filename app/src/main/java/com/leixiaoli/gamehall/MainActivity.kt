@@ -619,6 +619,29 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("导入本地游戏文件", color = Color(0xFF9EAABD), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(
+                                    onClick = {
+                                        if (importingGames) {
+                                            Toast.makeText(context, "正在导入，请稍候", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            importScope.launch {
+                                                val found = withContext(Dispatchers.IO) {
+                                                    directory.listFiles()?.filter { file ->
+                                                        file.isFile && file.extension.equals("nes", true) &&
+                                                            runCatching { file.inputStream().use { NesRomFormat.hasValidHeader(it) } }.getOrDefault(false)
+                                                    }.orEmpty()
+                                                }
+                                                if (!importingGames) {
+                                                    val existingPaths = games.map { it.absolutePath }.toSet()
+                                                    val added = found.filter { it.absolutePath !in existingPaths }
+                                                    added.forEach { games.add(0, it) }
+                                                    Toast.makeText(context, "扫描完成：发现 ${found.size} 个有效游戏，新增 ${added.size} 个", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) { Text("扫描目录", color = Color(0xFF55D7E5), fontSize = 12.sp) }
                                 Button(
                                     onClick = { selectedTab = "下载" },
                                     shape = RoundedCornerShape(24.dp),
