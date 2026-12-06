@@ -774,7 +774,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                                     color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF8B96AA), fontSize = 22.sp)
                                 Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
-                                    fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
+                                    fontSize = if (largeScreen) 14.sp else 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
                     }
@@ -1197,6 +1197,7 @@ private fun GameDownloadPage(
 ) {
     val context = LocalContext.current.applicationContext
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
+    val largeScreen = context.resources.configuration.screenWidthDp >= 720
     var activeDownloadId by remember { mutableStateOf<Long?>(null) }
     val sources = remember {
         mutableStateListOf<GameDownloadSource>().apply { addAll(GameDownloadSources.load(context)) }
@@ -1227,7 +1228,10 @@ private fun GameDownloadPage(
     }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.fillMaxSize().padding(
+            horizontal = if (largeScreen) 18.dp else 10.dp,
+            vertical = if (largeScreen) 10.dp else 4.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         // Compact source bar: keep the browser visible on short TV screens.
@@ -1235,11 +1239,11 @@ private fun GameDownloadPage(
             Modifier.fillMaxWidth()
                 .background(Color(0xFF1C1C1E), RoundedCornerShape(16.dp))
                 .border(1.dp, Color(0xFF38383A), RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = if (largeScreen) 18.dp else 10.dp, vertical = if (largeScreen) 10.dp else 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text("下载源", color = Color(0xFFF5F5F7), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("下载源", color = Color(0xFFF5F5F7), fontSize = if (largeScreen) 17.sp else 14.sp, fontWeight = FontWeight.SemiBold)
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1266,7 +1270,7 @@ private fun GameDownloadPage(
             PremiumTextButton(
                 onClick = { sourceManagementExpanded = !sourceManagementExpanded },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) { Text(if (sourceManagementExpanded) "收起管理 ▲" else "管理下载源 ▼", color = Color(0xFF65DCEB), fontSize = 12.sp) }
+            ) { Text(if (sourceManagementExpanded) "收起管理" else "管理下载源", color = Color(0xFF64D2FF), fontSize = if (largeScreen) 14.sp else 12.sp) }
         }
 
         if (sourceManagementExpanded) {
