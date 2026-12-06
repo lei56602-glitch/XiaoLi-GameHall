@@ -628,8 +628,53 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
                         Spacer(Modifier.height(18.dp))
+                        TextButton(onClick = { selectedTab = "手柄设置" }) {
+                            Text("蓝牙 / USB 手柄设置与按键学习  →", color = Color(0xFF19C8DF))
+                        }
+                        Spacer(Modifier.height(18.dp))
                         Text("隐私与存储", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Text("游戏文件和存档保存在本机应用目录，不会上传。卸载应用可能会清除本地文件。", color = Color(0xFF8491A6), fontSize = 12.sp)
+                    }
+                }
+                "手柄设置" -> {
+                    val connectedControllers = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+                        .filter { device ->
+                            (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                            (device.sources and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
+                            (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                        }
+                    Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("蓝牙 / USB 手柄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { selectedTab = "设置"; learningGamepadTarget = null }) { Text("返回设置") }
+                        }
+                        Text(if (connectedControllers.isEmpty()) "当前未检测到手柄。请先在 Android 蓝牙设置中配对并连接，连接后返回此页面。" else
+                            "已检测到：${connectedControllers.joinToString("、") { it.name }}",
+                            color = if (connectedControllers.isEmpty()) Color(0xFFFFC36A) else Color(0xFF53E0A5), fontSize = 13.sp)
+                        Text("逐项点击「学习」，再按下手柄上对应的实体按键。方向键、动作键均可重新映射；映射保存在本机。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        gamepadTargets.forEach { target ->
+                            Row(Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(gamepadTargetLabel(target), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (mappedGamepadKey(target) < 0) "未映射" else KeyEvent.keyCodeToString(mappedGamepadKey(target)).removePrefix("KEYCODE_"),
+                                        color = Color(0xFF9BA8BC), fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { learningGamepadTarget = target }) {
+                                    Text(if (learningGamepadTarget == target) "等待按键…" else "学习")
+                                }
+                            }
+                        }
+                        if (learningGamepadTarget != null) {
+                            Text("正在学习「${gamepadTargetLabel(learningGamepadTarget!!)}」，请按下实体手柄按键。", color = Color(0xFF53E0A5), fontSize = 13.sp)
+                            TextButton(onClick = { learningGamepadTarget = null }) { Text("取消学习") }
+                        }
+                        Text("摇杆方向由 Android 标准摇杆轴读取；死区可在游戏运行时的手柄设置中调整。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        TextButton(onClick = {
+                            gamepadTargets.forEach { target -> gamepadSettingsPrefs.edit().remove("key_" + target).apply() }
+                            learningGamepadTarget = null
+                        }) { Text("恢复标准默认映射") }
                     }
                 }
             }
@@ -778,14 +823,22 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var isPaused by remember { mutableStateOf(false) }
     var pauseMessage by remember { mutableStateOf("游戏已暂停") }
     val controlPrefs = remember { context.getSharedPreferences("control_settings", Context.MODE_PRIVATE) }
-    val gamepadPrefs = remember(game.absolutePath) {
-        context.getSharedPreferences("gamepad_map_" + game.absolutePath.hashCode(), Context.MODE_PRIVATE)
+    val gamepadPrefs = remember {
+        context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE)
     }
     var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
-    val gamepadTargets = listOf("A", "B", "START", "SELECT")
+    val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
+        "UP" -> KeyEvent.KEYCODE_DPAD_UP
+        "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
         "A" -> KeyEvent.KEYCODE_BUTTON_A
         "B" -> KeyEvent.KEYCODE_BUTTON_B
+        "X" -> KeyEvent.KEYCODE_BUTTON_X
+        "Y" -> KeyEvent.KEYCODE_BUTTON_Y
+        "L" -> KeyEvent.KEYCODE_BUTTON_L1
+        "R" -> KeyEvent.KEYCODE_BUTTON_R1
         "START" -> KeyEvent.KEYCODE_BUTTON_START
         else -> KeyEvent.KEYCODE_BUTTON_SELECT
     }
@@ -904,27 +957,18 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
             } else {
-                val direction = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> "UP"
-                    KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
-                    KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
-                    else -> null
-                }
                 val target = gamepadTargets.firstOrNull { mappedGamepadKey(it) == keyCode }
-                when {
-                    direction != null -> { update(direction, isDown, 0); true }
-                    target != null -> {
-                        val key = when (target) {
-                            "A" -> "PAD_A"
-                            "B" -> "PAD_B"
-                            else -> target
-                        }
-                        update(key, isDown, 0)
-                        true
+                if (target != null) {
+                    val key = when (target) {
+                        "A", "X" -> "PAD_A"
+                        "B", "Y" -> "PAD_B"
+                        "L" -> "SELECT"
+                        "R" -> "START"
+                        else -> target
                     }
-                    else -> false
-                }
+                    update(key, isDown, 0)
+                    true
+                } else false
             }
         }
         GamepadInputRouter.axisListener = { rawX, rawY ->
@@ -1268,7 +1312,11 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         gamepadTargets.forEach { target ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    when (target) { "A" -> "游戏 A"; "B" -> "游戏 B"; "START" -> "开始"; else -> "选择" },
+                                    when (target) {
+                                        "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
+                                        "A" -> "游戏 A"; "B" -> "游戏 B"; "X" -> "游戏 X"; "Y" -> "游戏 Y"
+                                        "L" -> "肩键 L"; "R" -> "肩键 R"; "START" -> "开始"; else -> "选择"
+                                    },
                                     modifier = Modifier.weight(1f),
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1293,12 +1341,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         )
                         Text("左摇杆和摇杆帽控制方向；十字键也可直接控制方向。死区可调，避免轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
                         TextButton(onClick = {
-                            gamepadPrefs.edit()
-                                .putInt("key_A", KeyEvent.KEYCODE_BUTTON_A)
-                                .putInt("key_B", KeyEvent.KEYCODE_BUTTON_B)
-                                .putInt("key_START", KeyEvent.KEYCODE_BUTTON_START)
-                                .putInt("key_SELECT", KeyEvent.KEYCODE_BUTTON_SELECT)
-                                .apply()
+                            gamepadPrefs.edit().clear().apply()
                             learningGamepadTarget = null
                         }) { Text("恢复默认映射") }
                     }
