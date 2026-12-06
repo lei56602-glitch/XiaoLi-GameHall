@@ -42,6 +42,7 @@ public:
 
     // Core-reported sample rate (0 before load).
     int  audioSampleRate();
+    double frameRate();
 
     // Set system (FDS BIOS) and save (SRAM) directories.
     void setPaths(const std::string& systemDir, const std::string& saveDir);
