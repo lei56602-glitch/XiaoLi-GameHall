@@ -213,8 +213,20 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     fun controllerProfileId(device: InputDevice?): String =
         device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
     fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
+        val legacyTarget = when (target) { "C" -> "X"; "D" -> "Y"; else -> null }
         val scoped = if (descriptor == "default") Int.MIN_VALUE else gamepadSettingsPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
-        return if (scoped != Int.MIN_VALUE) scoped else gamepadSettingsPrefs.getInt("key_" + target, defaultGamepadKey(target))
+        if (scoped != Int.MIN_VALUE) return scoped
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyScoped = gamepadSettingsPrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyScoped != Int.MIN_VALUE) return legacyScoped
+        }
+        val global = gamepadSettingsPrefs.getInt("key_" + target, Int.MIN_VALUE)
+        if (global != Int.MIN_VALUE) return global
+        if (legacyTarget != null) {
+            val legacyGlobal = gamepadSettingsPrefs.getInt("key_" + legacyTarget, Int.MIN_VALUE)
+            if (legacyGlobal != Int.MIN_VALUE) return legacyGlobal
+        }
+        return defaultGamepadKey(target)
     }
     fun defaultAxisMapping(target: String): String = when (target) { "LEFT" -> "X-"; "RIGHT" -> "X+"; "UP" -> "Y-"; else -> "Y+" }
     fun mappedAxisMapping(target: String, descriptor: String = selectedGamepadDescriptor): String {
@@ -1128,10 +1140,26 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     fun controllerProfileId(device: InputDevice?): String =
         device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
     fun mappedGamepadKey(target: String, descriptor: String = selectedGamepadDescriptor): Int {
+        val legacyTarget = when (target) { "C" -> "X"; "D" -> "Y"; else -> null }
         val gameOverride = if (descriptor == "default") Int.MIN_VALUE else gamepadOverridePrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
         if (gameOverride != Int.MIN_VALUE) return gameOverride
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyGameOverride = gamepadOverridePrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyGameOverride != Int.MIN_VALUE) return legacyGameOverride
+        }
         val deviceDefault = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
-        return if (deviceDefault != Int.MIN_VALUE) deviceDefault else gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
+        if (deviceDefault != Int.MIN_VALUE) return deviceDefault
+        if (descriptor != "default" && legacyTarget != null) {
+            val legacyDeviceDefault = gamepadPrefs.getInt("device_${descriptor}_key_${legacyTarget}", Int.MIN_VALUE)
+            if (legacyDeviceDefault != Int.MIN_VALUE) return legacyDeviceDefault
+        }
+        val globalDefault = gamepadPrefs.getInt("key_" + target, Int.MIN_VALUE)
+        if (globalDefault != Int.MIN_VALUE) return globalDefault
+        if (legacyTarget != null) {
+            val legacyGlobalDefault = gamepadPrefs.getInt("key_" + legacyTarget, Int.MIN_VALUE)
+            if (legacyGlobalDefault != Int.MIN_VALUE) return legacyGlobalDefault
+        }
+        return defaultGamepadKey(target)
     }
     fun gamepadKeyLabel(target: String): String {
         val code = mappedGamepadKey(target)
