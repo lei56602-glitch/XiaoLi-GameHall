@@ -89,6 +89,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -558,7 +559,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
+                        Modifier.width(116.dp).fillMaxHeight().background(Color(0xFF151A27)).verticalScroll(rememberScrollState()).focusGroup().padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -584,7 +585,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
             Row(
                 Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -696,7 +697,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = Modifier.weight(1f).fillMaxWidth().focusGroup(),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -1225,6 +1226,14 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         GamepadInputRouter.deviceKeyListener = { device, keyCode, isDown ->
             val descriptor = controllerProfileId(device)
             selectedGamepadDescriptor = descriptor
+            val isDpadNavigationKey = keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER
+            val uiOverlayNeedsFocus = showPauseMenu || showCheats || showControlSettings ||
+                showGamepadMapping || showVideoLayoutSettings || showExitConfirm
             if (learningGamepadTarget != null && isDown) {
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
@@ -1236,6 +1245,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 learningGamepadTarget = null
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
+            } else if (uiOverlayNeedsFocus && isDpadNavigationKey) {
+                // Let Android TV / keyboard focus move through pause, settings, cheat and confirmation dialogs.
+                false
             } else {
                 val target = gamepadTargets.firstOrNull { mappedGamepadKey(it, descriptor) == keyCode }
                 if (target != null) {
