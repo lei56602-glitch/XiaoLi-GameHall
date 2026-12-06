@@ -163,13 +163,13 @@ class MainActivity : ComponentActivity() {
                     large = RoundedCornerShape(22.dp)
                 )
             ) {
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF10131B)) {
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF000000)) {
                     GameHallApp(
                         onGameModeChanged = { playing ->
                             requestedOrientation = if (playing && resources.configuration.smallestScreenWidthDp < 600)
                             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                         else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        WindowCompat.setDecorFitsSystemWindows(window, !playing)
+                        WindowCompat.setDecorFitsSystemWindows(window, false)
                         val bars = WindowInsetsControllerCompat(window, window.decorView)
                         if (playing) {
                             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -738,7 +738,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             LaunchedEffect(wideLayout, currentGame) {
                 if (wideLayout && currentGame == null) mainTvFocusRequester.requestFocus()
             }
-            Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF292E39), Color(0xFF171C27), Color(0xFF0C1018))))) {
+            Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF000000))))) {
                 if (wideLayout) {
                     Column(
                         Modifier.width(148.dp).fillMaxHeight().focusGroup()
@@ -772,8 +772,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
-                                    color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
-                                Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                    color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF8B96AA), fontSize = 22.sp)
+                                Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
                                     fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
@@ -781,7 +781,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 }
                 Column(Modifier.weight(1f).fillMaxHeight().focusGroup()) {
             Row(
-                Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF151A27)).padding(horizontal = 18.dp),
+                Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF111113)).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 var backFocused by remember { mutableStateOf(false) }
@@ -789,7 +789,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     "‹", color = Color.White, fontSize = 36.sp,
                     modifier = Modifier.onFocusChanged { backFocused = it.isFocused }
                         .background(if (backFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .border(if (backFocused) 2.dp else 0.dp, if (backFocused) Color(0xFF6CF2FF) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .border(if (backFocused) 2.dp else 0.dp, if (backFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(10.dp))
                         .clickable { selectedTab = "游戏库" }.padding(horizontal = 10.dp)
                 )
                 Text(
@@ -801,7 +801,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     "⚙", color = Color.White, fontSize = 26.sp,
                     modifier = Modifier.onFocusChanged { settingsFocused = it.isFocused }
                         .background(if (settingsFocused) Color(0xFF29465F) else Color.Transparent, RoundedCornerShape(10.dp))
-                        .border(if (settingsFocused) 2.dp else 0.dp, if (settingsFocused) Color(0xFF6CF2FF) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .border(if (settingsFocused) 2.dp else 0.dp, if (settingsFocused) Color(0xFF64D2FF) else Color.Transparent, RoundedCornerShape(10.dp))
                         .clickable { selectedTab = "设置" }.padding(horizontal = 10.dp)
                 )
             }
@@ -823,7 +823,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 PremiumButton(
                                     onClick = { importer.launch(arrayOf("*/*")) },
                                     shape = RoundedCornerShape(28.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF11BFD2)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF)),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 10.dp)
                                 ) { Text("导入游戏文件", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                             }
@@ -855,7 +855,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 PremiumButton(
                                     onClick = { selectedTab = "下载" },
                                     shape = RoundedCornerShape(24.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2878E8)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF)),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 7.dp)
                                 ) { Text("下载游戏", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                             }
@@ -1008,7 +1008,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(saves, key = { it.absolutePath }) { save ->
                                     Column(
-                                        Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(14.dp)).padding(16.dp)
+                                        Modifier.fillMaxWidth().background(Color(0xFF1C1C1E), RoundedCornerShape(14.dp)).padding(16.dp)
                                     ) {
                                         Text(save.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                         Text("${save.length()} 字节", color = Color(0xFF9BA8BC), fontSize = 12.sp)
@@ -1023,7 +1023,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Text("设置", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(18.dp))
                         Row(
-                            Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(16.dp)).padding(16.dp),
+                            Modifier.fillMaxWidth().background(Color(0xFF1C1C1E), RoundedCornerShape(16.dp)).padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -1095,7 +1095,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         }) { Text("打开系统蓝牙设置") }
                         Text("逐项点击「学习」，再按下手柄上对应的实体按键。方向键、动作键均可重新映射；映射保存在本机。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         gamepadTargets.forEach { target ->
-                            Row(Modifier.fillMaxWidth().background(Color(0xFF242D40), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                            Row(Modifier.fillMaxWidth().background(Color(0xFF1C1C1E), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(gamepadTargetLabel(target), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -1174,7 +1174,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     ) {
                         TabIcon(tab, selectedTab == tab)
                         Text(
-                            tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                            tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
                             fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal
                         )
                     }
@@ -2330,7 +2330,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         }
                         cheatEntries.forEachIndexed { index, entry ->
                             Row(
-                                Modifier.fillMaxWidth().background(Color(0xFFF1F4F8), RoundedCornerShape(10.dp)).padding(7.dp),
+                                Modifier.fillMaxWidth().background(Color(0xFF2C2C2E), RoundedCornerShape(10.dp)).padding(7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 PremiumCheckbox(
@@ -2340,8 +2340,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                     }
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(entry.name, color = Color(0xFF1D2938), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text(entry.code, color = Color(0xFF536276), fontSize = 11.sp)
+                                    Text(entry.name, color = Color(0xFFF5F5F7), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(entry.code, color = Color(0xFFAEAEB2), fontSize = 11.sp)
                                     val entryError = cheatFormatError(entry.code)
                                     Text(
                                         when {
