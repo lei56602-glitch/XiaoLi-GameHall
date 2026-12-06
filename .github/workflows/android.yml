@@ -46,6 +46,13 @@ jobs:
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
           sdkmanager --list_installed
 
+      # Preserve the debug signing identity between Actions runs so updates install over the previous APK.
+      - name: Restore persistent debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: xiaoli-gamehall-debug-keystore-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
