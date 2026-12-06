@@ -2357,6 +2357,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         Text("Game Genie：6/8 位，字符集 APZLGITYEOXUKSVN", fontSize = 11.sp)
                         Text("Pro Action Replay：8 位十六进制，例如 12345678", fontSize = 11.sp)
                         Text("RAM：AAAA:VV；比较值：AAAA?CC:VV（十六进制）", fontSize = 11.sp)
+                        Text("8位代码若同时符合 Game Genie 字符集，FCEUmm 会优先按 Game Genie 解析；12345678 这类数字码才按 PAR 解析。", fontSize = 11.sp, color = Color(0xFFAEAEB2))
                         Text("当前 ROM 文件 CRC32（含文件头）：" + (gameRomCrc32 ?: "正在计算…"), fontSize = 11.sp, color = Color(0xFF64D2FF))
                         Text("格式判断依据是 FCEUmm 的 retro_cheat_set / FCEUI_DecodePAR 解析规则。核心接口不返回游戏效果确认；格式通过不等于实际生效。", fontSize = 11.sp, color = Color(0xFFAEAEB2))
                         OutlinedTextField(
@@ -2430,6 +2431,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             Text("尚未添加作弊码。", color = Color(0xFF778397), fontSize = 12.sp)
                         }
                         cheatEntries.forEachIndexed { index, entry ->
+                            val entryError = cheatFormatError(entry.code)
+                            val versionMatches = entry.romCrc32.isNotBlank() && entry.romCrc32.equals(gameRomCrc32, true)
+                            val entryCanApply = entryError == null && versionMatches && entry.source.isNotBlank()
                             Row(
                                 Modifier.fillMaxWidth().background(Color(0xFF2C2C2E), RoundedCornerShape(10.dp)).padding(7.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -2438,14 +2442,13 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                     checked = entry.enabled,
                                     onCheckedChange = { checked ->
                                         cheatEntries[index] = entry.copy(enabled = checked)
-                                    }
+                                    },
+                                    enabled = entryCanApply
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.name, color = Color(0xFFF5F5F7), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     Text(entry.code, color = Color(0xFFAEAEB2), fontSize = 11.sp)
                                     Text("来源：" + entry.source.ifBlank { "未记录" }, color = Color(0xFF98989D), fontSize = 10.sp)
-                                    val entryError = cheatFormatError(entry.code)
-                                    val versionMatches = entry.romCrc32.isNotBlank() && entry.romCrc32.equals(gameRomCrc32, true)
                                     Text(
                                         when {
                                             entryError != null -> "核心格式错误 · 不会应用"
@@ -2461,9 +2464,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                                         },
                                         fontSize = 10.sp
                                     )
-                                    PremiumTextButton(onClick = {
-                                        cheatEntries[index] = entry.copy(verified = !entry.verified)
-                                    }) { Text(if (entry.verified) "取消实测标记" else "标记实测有效") }
+                                    PremiumTextButton(
+                                        enabled = entryCanApply,
+                                        onClick = { cheatEntries[index] = entry.copy(verified = !entry.verified) }
+                                    ) { Text(if (entry.verified) "取消实测标记" else "标记实测有效") }
                                 }
                                 PremiumTextButton(onClick = { cheatEntries.removeAt(index) }) { Text("删除") }
                             }
