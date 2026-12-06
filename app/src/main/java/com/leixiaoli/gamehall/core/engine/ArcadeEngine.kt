@@ -116,7 +116,10 @@ class ArcadeEngine(private val context: Context) {
             thread = null
         }
         stopAudio()
-        if (loaded) ArcadeNative.unload()
+        if (loaded) {
+            ArcadeNative.setSurface(null)
+            ArcadeNative.unload()
+        }
         loaded = false
     }
 }
