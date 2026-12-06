@@ -749,7 +749,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             ) {
                                 Text(when(tab) { "游戏库" -> "▣"; "导入" -> "⇧"; "下载" -> "⇩"; "存档" -> "▤"; "手柄设置" -> "◎"; else -> "⚙" },
                                     color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF8B96AA), fontSize = 22.sp)
-                                Text(if (tab == "手柄设置") "手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
+                                Text(if (tab == "手柄设置") "实体手柄" else tab, color = if (selectedTab == tab) Color(0xFF19C8DF) else Color(0xFF9AA5B8),
                                     fontSize = 12.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
@@ -1015,8 +1015,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Text("提示：魂斗罗等需要斜向操作的游戏建议使用八方向；坦克大战建议使用四方向。", color = Color(0xFF8491A6), fontSize = 12.sp)
                         Spacer(Modifier.height(18.dp))
-                        TextButton(onClick = { selectedTab = "手柄设置" }) {
-                            Text("蓝牙 / USB 手柄设置与按键学习  →", color = Color(0xFF19C8DF))
+                        Button(onClick = { selectedTab = "手柄设置" }) {
+                            Text("实体手柄设置 / 连接检测 / 按键映射  →")
                         }
                         Spacer(Modifier.height(18.dp))
                         Text("隐私与存储", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -1539,6 +1539,22 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     var controlMode by remember(game.absolutePath) {
         mutableStateOf(controlPrefs.getString(layoutPrefix + "_control_mode", "thumb") ?: "thumb")
     }
+    // Physical Bluetooth/USB gamepads automatically replace on-screen touch controls.
+    var physicalControllerConnected by remember(game.absolutePath) { mutableStateOf(false) }
+    LaunchedEffect(game.absolutePath) {
+        while (true) {
+            val connected = android.view.InputDevice.getDeviceIds().asSequence()
+                .mapNotNull { android.view.InputDevice.getDevice(it) }
+                .any { device ->
+                    !device.isVirtual && (
+                        (device.sources and android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD ||
+                        (device.sources and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK
+                    )
+                }
+            physicalControllerConnected = connected
+            delay(700)
+        }
+    }
     var videoLayoutMode by remember { mutableStateOf(controlPrefs.getInt(layoutPrefix + "_video_mode", 0).coerceIn(0, 2)) }
     var videoZoom by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_zoom", 1f).coerceIn(0.5f, 2f)) }
     var videoOffsetX by remember { mutableStateOf(controlPrefs.getFloat(layoutPrefix + "_video_x", 0f).coerceIn(-0.5f, 0.5f)) }
@@ -1796,6 +1812,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                     }
                 }
             )
+            if (!physicalControllerConnected) {
             if (!editMode) {
                 if (controlMode == "physical") {
                     PhysicalDpad(
@@ -1848,6 +1865,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 HoldButton("SELECT", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
                 HoldButton("START", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
             }
+            } // Hide touch controls while a physical gamepad is connected.
         } else {
             Text(error ?: if (isArcadeGame) "正在启动街机模拟核心…" else "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
