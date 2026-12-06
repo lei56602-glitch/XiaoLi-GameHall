@@ -212,6 +212,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             val existing = games.indexOfFirst { it.name.equals(target.name, true) }
                             if (existing >= 0) games[existing] = target else games.add(0, target)
                             gameQuery = ""
+                            selectedTab = "游戏库"
                             downloadManager.remove(id)
                             Toast.makeText(context, "下载完成，已加入已导入游戏：${cleanGameName(target)}", Toast.LENGTH_LONG).show()
                         } catch (e: Exception) {
@@ -284,6 +285,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
                     temp = null
                     if (games.none { it.name.equals(target.name, true) }) games.add(0, target)
+                    gameQuery = ""
+                    selectedTab = "游戏库"
                     downloadManager.remove(id)
                     downloadPrefs.edit().remove("pending_id").apply()
                     pendingDownloadId = null
