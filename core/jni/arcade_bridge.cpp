@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdarg>
+#include <iterator>
 #include <cstring>
 #include <deque>
 #include <fstream>
@@ -318,7 +320,8 @@ bool load_core(const std::string& corePath, const std::string& romPath,
     g_pixel_format.store(RETRO_PIXEL_FORMAT_XRGB8888);
     g_core = dlopen(corePath.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!g_core) {
-        g_error = std::string("无法加载街机核心：") + (dlerror() ? dlerror() : "dlopen error");
+        const char* loaderError = dlerror();
+        g_error = std::string("无法加载街机核心：") + (loaderError ? loaderError : "dlopen error");
         return false;
     }
     bool ok = symbol(p_set_environment, "retro_set_environment") &&
