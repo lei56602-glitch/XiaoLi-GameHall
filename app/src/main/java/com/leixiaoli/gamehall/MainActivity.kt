@@ -114,6 +114,7 @@ import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.GameEngineFacade
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicInteger
@@ -1322,6 +1323,7 @@ private fun GameDownloadPage(
                     color = if (webViewFocused) Color(0xFF53D8E8) else Color(0xFF34445A),
                     shape = RoundedCornerShape(12.dp)
                 )
+                .focusable()
                 .onFocusChanged { webViewFocused = it.isFocused },
             factory = { viewContext ->
                 WebView(viewContext).apply {
