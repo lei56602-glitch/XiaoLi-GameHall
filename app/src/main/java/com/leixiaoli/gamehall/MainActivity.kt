@@ -993,6 +993,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     val gamepadPrefs = remember {
         context.getSharedPreferences("gamepad_map_global", Context.MODE_PRIVATE)
     }
+    val gamepadOverridePrefs = remember(game.absolutePath) {
+        context.getSharedPreferences("gamepad_map_override_${game.absolutePath.hashCode()}", Context.MODE_PRIVATE)
+    }
     var gamepadDeadzone by remember { mutableStateOf(gamepadPrefs.getFloat("deadzone", 0.55f).coerceIn(0.15f, 0.85f)) }
     val gamepadTargets = listOf("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L", "R", "START", "SELECT")
     fun defaultGamepadKey(target: String): Int = when (target) {
@@ -1012,8 +1015,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     fun controllerProfileId(device: InputDevice?): String =
         device?.descriptor?.takeIf { it.isNotBlank() } ?: device?.name?.takeIf { it.isNotBlank() } ?: "default"
     fun mappedGamepadKey(target: String, descriptor: String = "default"): Int {
-        val scoped = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
-        return if (scoped != Int.MIN_VALUE) scoped else gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
+        val gameOverride = if (descriptor == "default") Int.MIN_VALUE else gamepadOverridePrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        if (gameOverride != Int.MIN_VALUE) return gameOverride
+        val deviceDefault = if (descriptor == "default") Int.MIN_VALUE else gamepadPrefs.getInt("device_${descriptor}_key_${target}", Int.MIN_VALUE)
+        return if (deviceDefault != Int.MIN_VALUE) deviceDefault else gamepadPrefs.getInt("key_" + target, defaultGamepadKey(target))
     }
     fun gamepadKeyLabel(target: String): String {
         val code = mappedGamepadKey(target)
@@ -1127,10 +1132,10 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 val target = learningGamepadTarget!!
                 gamepadTargets.forEach { existing ->
                     if (mappedGamepadKey(existing, descriptor) == keyCode) {
-                        gamepadPrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
+                        gamepadOverridePrefs.edit().putInt("device_${descriptor}_key_${existing}", -1).apply()
                     }
                 }
-                gamepadPrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
+                gamepadOverridePrefs.edit().putInt("device_${descriptor}_key_${target}", keyCode).apply()
                 learningGamepadTarget = null
                 Toast.makeText(context, "已学习：${KeyEvent.keyCodeToString(keyCode)} → ${target}", Toast.LENGTH_SHORT).show()
                 true
@@ -1497,7 +1502,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             color = if (connectedNames.isEmpty()) Color(0xFFB7791F) else Color(0xFF16834A),
                             fontSize = 12.sp
                         )
-                        Text("按键学习：点击某个游戏功能的学习按钮，再按下手柄上想分配的实体按键。", fontSize = 12.sp)
+                        Text("本游戏按键覆盖：只影响当前游戏，优先于全局和手柄默认映射。点击学习后按下实体按键即可。", fontSize = 12.sp)
                         gamepadTargets.forEach { target ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -1530,9 +1535,9 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         )
                         Text("左摇杆和摇杆帽控制方向；十字键也可直接控制方向。死区可调，避免轻微漂移。", fontSize = 11.sp, color = Color(0xFF7B8798))
                         TextButton(onClick = {
-                            gamepadPrefs.edit().clear().apply()
+                            gamepadOverridePrefs.edit().clear().apply()
                             learningGamepadTarget = null
-                        }) { Text("恢复默认映射") }
+                        }) { Text("清除本游戏映射覆盖") }
                     }
                 },
                 confirmButton = { TextButton(onClick = { showGamepadMapping = false; learningGamepadTarget = null }) { Text("完成") } }
