@@ -217,6 +217,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         val scoped = if (descriptor == "default") null else gamepadSettingsPrefs.getString("device_${descriptor}_axis_${target}", null)
         return scoped ?: gamepadSettingsPrefs.getString("axis_" + target, defaultAxisMapping(target)) ?: defaultAxisMapping(target)
     }
+    fun axisMappingLabel(target: String): String = when (mappedAxisMapping(target)) {
+        "X-" -> "X轴负向"
+        "X+" -> "X轴正向"
+        "Y-" -> "Y轴负向"
+        "Y+" -> "Y轴正向"
+        "disabled" -> "已停用"
+        else -> "未映射"
+    }
     fun gamepadTargetLabel(target: String): String = when(target) {
         "UP" -> "方向上"; "DOWN" -> "方向下"; "LEFT" -> "方向左"; "RIGHT" -> "方向右"
         "A" -> "A 键"; "B" -> "B 键"; "X" -> "X 键"; "Y" -> "Y 键"
@@ -910,7 +918,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             TextButton(onClick = { learningGamepadAxisTarget = null }) { Text("取消摇杆学习") }
                         }
                         Text("摇杆方向映射：", color = Color(0xFFCBD5E1), fontSize = 13.sp)
-                        Text("上 ${mappedAxisMapping("UP")}   下 ${mappedAxisMapping("DOWN")}   左 ${mappedAxisMapping("LEFT")}   右 ${mappedAxisMapping("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
+                        Text("上 ${axisMappingLabel("UP")}   下 ${axisMappingLabel("DOWN")}   左 ${axisMappingLabel("LEFT")}   右 ${axisMappingLabel("RIGHT")}", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         Text("摇杆死区越高，越能过滤轻微漂移。方向键与摇杆映射分别保存。", color = Color(0xFF9BA8BC), fontSize = 12.sp)
                         TextButton(onClick = {
                             if (selectedGamepadDescriptor == "default") {
