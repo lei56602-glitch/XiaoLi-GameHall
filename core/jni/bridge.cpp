@@ -73,6 +73,8 @@ int Engine::audioSampleRate() {
     return rom::audioSampleRate();
 }
 
+double Engine::frameRate() { return rom::frameRate(); }
+
 void Engine::setPaths(const std::string& systemDir, const std::string& saveDir) {
     rom::setPaths(systemDir, saveDir);
 }
@@ -207,6 +209,11 @@ Java_com_leixiaoli_gamehall_core_jni_NesNative_readAudio(JNIEnv* env, jclass, js
 JNIEXPORT jint JNICALL
 Java_com_leixiaoli_gamehall_core_jni_NesNative_audioSampleRate(JNIEnv*, jclass) {
     return nescore::Engine::instance().audioSampleRate();
+}
+
+JNIEXPORT jdouble JNICALL
+Java_com_leixiaoli_gamehall_core_jni_NesNative_frameRate(JNIEnv*, jclass) {
+    return nescore::Engine::instance().frameRate();
 }
 
 JNIEXPORT void JNICALL
