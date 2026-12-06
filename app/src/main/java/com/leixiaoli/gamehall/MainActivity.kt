@@ -121,6 +121,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
+private class InvalidDownloadedRomException(message: String) : Exception(message)
+
 class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (GamepadInputRouter.dispatchKeyEvent(event)) return true
@@ -311,136 +313,120 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
-    // 下载监听固定在游戏库根页面，不随“下载”标签离开而注销。
-    DisposableEffect(context, directory, pendingDownloadId) {
-        val expectedId = pendingDownloadId
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (id <= 0L || id != expectedId) return
-                downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-                    if (!cursor.moveToFirst()) return@use
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        val localText = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                        val suggestedName = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
-                            ?: ("FC_" + System.currentTimeMillis() + ".nes")
-                        var temporary: File? = null
-                        try {
-                            val localUri = Uri.parse(localText)
-                            directory.mkdirs()
-                            temporary = File.createTempFile("incoming_", ".download", directory)
-                            context.contentResolver.openInputStream(localUri)?.use { input ->
-                                temporary.outputStream().use { output -> input.copyTo(output) }
-                            } ?: error("无法读取系统下载文件")
-                            val valid = temporary.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                            if (!valid) error("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
-                            val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
-                            if (!temporary.renameTo(target)) {
-                                temporary.copyTo(target, overwrite = false)
-                                temporary.delete()
-                            }
-                            temporary = null
-                            val duplicate = games.firstOrNull { it.absolutePath != target.absolutePath && runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
-                            if (duplicate != null) {
-                                target.delete()
-                                gameQuery = ""
-                                selectedTab = "游戏库"
-                                Toast.makeText(context, "该游戏已在目录中，已跳过重复文件：${NesGameCatalog.identify(context, duplicate).displayName}", Toast.LENGTH_LONG).show()
-                            } else {
-                                games.add(0, target)
-                                gameQuery = ""
-                                selectedTab = "游戏库"
-                                Toast.makeText(context, "下载完成，已识别并加入游戏库：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
-                            }
-                            // Keep the completed file in Downloads/XiaoLiGameHall; the verified ROM is also copied into the in-app library.
-                        } catch (e: Exception) {
-                            temporary?.delete()
-                            Toast.makeText(context, e.localizedMessage ?: "下载文件处理失败", Toast.LENGTH_LONG).show()
-                        }
-                        downloadPrefs.edit().remove("pending_id").apply()
-                        pendingDownloadId = null
-                    } else if (status == DownloadManager.STATUS_FAILED) {
-                        val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        Toast.makeText(context, "下载失败，错误代码：$reason", Toast.LENGTH_LONG).show()
-                        downloadPrefs.edit().remove("pending_id").apply()
-                        pendingDownloadId = null
-                    }
-                }
-            }
-        }
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else context.registerReceiver(receiver, filter)
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-
-    // 目录持续巡检：下载回调漏报、从文件管理器放入 ROM、返回应用时均可自动补入。
-    LaunchedEffect(directory, importingGames) {
-        while (true) {
-            val found = directory.listFiles()?.filter { file ->
-                file.isFile && file.extension.equals("nes", true) && file.length() >= 4L &&
-                    runCatching {
-                        file.inputStream().use { input ->
-                            val h = ByteArray(4)
-                            input.read(h) == 4 && h[0] == 0x4E.toByte() &&
-                                h[1] == 0x45.toByte() && h[2] == 0x53.toByte() && h[3] == 0x1A.toByte()
-                        }
-                    }.getOrDefault(false)
-            }.orEmpty()
-            if (!importingGames) {
-                found.forEach { file ->
-                    if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
-                        games.add(0, file)
-                    }
-                }
-            }
-            delay(1500)
-        }
-    }
-
-    // 应用在下载完成时若曾被系统回收，重新打开后查询未完成任务并补处理。
-    LaunchedEffect(pendingDownloadId) {
+    // 下载自动导入采用持久轮询，不依赖一次性的下载完成广播。
+    // pending_id 在下载开始时立即持久化；应用重启后 LaunchedEffect 会继续检测。
+    LaunchedEffect(pendingDownloadId, directory) {
         val id = pendingDownloadId ?: return@LaunchedEffect
-        delay(500)
-        downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-            if (cursor.moveToFirst() &&
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
-            ) {
-                val localUri = Uri.parse(cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)))
-                val name = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
-                    ?: ("FC_" + System.currentTimeMillis() + ".nes")
-                var temp: File? = null
-                try {
-                    temp = File.createTempFile("resume_", ".download", directory)
-                    context.contentResolver.openInputStream(localUri)?.use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("无法读取系统下载文件")
-                    val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
-                    if (!valid) error("下载内容不是 NES 游戏文件")
-                    val target = uniqueFile(directory, normalizedNesFileName(name))
-                    if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = false); temp.delete() }
-                    temp = null
-                    val duplicate = games.firstOrNull { it.absolutePath != target.absolutePath && runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false) }
-                    if (duplicate != null) {
-                        target.delete()
-                        gameQuery = ""
-                        selectedTab = "游戏库"
-                        Toast.makeText(context, "恢复下载：该游戏已存在，跳过重复文件", Toast.LENGTH_SHORT).show()
-                    } else {
-                        games.add(0, target)
-                        gameQuery = ""
-                        selectedTab = "游戏库"
-                        Toast.makeText(context, "已恢复下载并识别游戏：${NesGameCatalog.identify(context, target).displayName}", Toast.LENGTH_LONG).show()
+        var finished = false
+        while (!finished) {
+            val statusResult = runCatching {
+                downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                    if (!cursor.moveToFirst()) null else {
+                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        val reason = if (status == DownloadManager.STATUS_FAILED) {
+                            cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        } else 0
+                        val localText = if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
+                        } else null
+                        val title = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
+                        Triple(status, reason, localText to title)
                     }
-                    // Keep the completed file in Downloads/XiaoLiGameHall; the verified ROM is also copied into the in-app library.
-                    downloadPrefs.edit().remove("pending_id").apply()
-                    pendingDownloadId = null
-                } catch (e: Exception) {
-                    temp?.delete()
-                    Toast.makeText(context, e.localizedMessage ?: "恢复下载处理失败", Toast.LENGTH_LONG).show()
                 }
             }
+            val record = statusResult.getOrNull()
+            if (record == null) {
+                // 下载记录暂时不可见时不放弃，持续检测。
+                delay(1000)
+                continue
+            }
+            val status = record.first
+            if (status == DownloadManager.STATUS_FAILED) {
+                Toast.makeText(context, "下载失败，错误代码：${record.second}", Toast.LENGTH_LONG).show()
+                downloadPrefs.edit().remove("pending_id").apply()
+                if (pendingDownloadId == id) pendingDownloadId = null
+                finished = true
+                continue
+            }
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                delay(1000)
+                continue
+            }
+
+            val localText = record.third.first
+            if (localText.isNullOrBlank()) {
+                delay(1000)
+                continue
+            }
+
+            // SUCCESSFUL 也不代表文件 URI 已立即可读；读取失败就继续轮询，直到读到完整 ROM。
+            val importResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    directory.mkdirs()
+                    val temp = File.createTempFile("incoming_", ".download", directory)
+                    try {
+                        val localUri = Uri.parse(localText)
+                        context.contentResolver.openInputStream(localUri)?.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("下载文件暂时不可读取")
+                        if (temp.length() < 16L) error("下载文件尚未完整写入")
+                        val valid = temp.inputStream().use { input -> NesRomFormat.hasValidHeader(input) }
+                        if (!valid) throw InvalidDownloadedRomException("下载内容不是 NES 游戏文件（可能是网页或压缩包）")
+                        val suggestedName = record.third.second
+                            ?: ("FC_" + System.currentTimeMillis() + ".nes")
+                        val target = uniqueFile(directory, normalizedNesFileName(suggestedName))
+                        if (!temp.renameTo(target)) {
+                            temp.copyTo(target, overwrite = false)
+                        }
+                        target
+                    } finally {
+                        temp.delete()
+                    }
+                }
+            }
+
+            val target = importResult.getOrNull()
+            if (target == null) {
+                val error = importResult.exceptionOrNull()
+                if (error is InvalidDownloadedRomException) {
+                    Toast.makeText(context, error.message ?: "下载文件格式不正确", Toast.LENGTH_LONG).show()
+                    downloadPrefs.edit().remove("pending_id").apply()
+                    if (pendingDownloadId == id) pendingDownloadId = null
+                    finished = true
+                } else {
+                    // 文件尚未落盘、URI 暂不可读或复制过程异常：不清除任务，继续检测。
+                    delay(1000)
+                }
+                continue
+            }
+
+            val duplicate = games.firstOrNull {
+                it.absolutePath != target.absolutePath &&
+                    runCatching { NesGameCatalog.sameRom(it, target) }.getOrDefault(false)
+            }
+            if (duplicate != null) {
+                target.delete()
+                gameQuery = ""
+                selectedTab = "游戏库"
+                Toast.makeText(
+                    context,
+                    "下载完成，已检测到该游戏：游戏库中已有副本，跳过重复导入",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                games.add(0, target)
+                gameQuery = ""
+                selectedTab = "游戏库"
+                Toast.makeText(
+                    context,
+                    "下载完成，已自动检测并导入：${NesGameCatalog.identify(context, target).displayName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            // 只清除待处理任务状态；绝不删除 Downloads/XiaoLiGameHall 中的原始下载文件。
+            downloadPrefs.edit().remove("pending_id").apply()
+            if (pendingDownloadId == id) pendingDownloadId = null
+            finished = true
         }
     }
 
