@@ -458,11 +458,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 
     LaunchedEffect(games.size) {
-        val snapshot = games.toList()
-        val identities = withContext(Dispatchers.IO) {
-            snapshot.associate { file -> file.absolutePath to runCatching { NesGameCatalog.identify(context, file) }.getOrNull() }
+        // Only identify newly-added ROMs; do not re-read every existing game whenever one file is imported.
+        val snapshot = games.filter { gameIdentityMap[it.absolutePath] == null }
+        if (snapshot.isNotEmpty()) {
+            val identities = withContext(Dispatchers.IO) {
+                snapshot.associate { file -> file.absolutePath to runCatching { NesGameCatalog.identify(context, file) }.getOrNull() }
+            }
+            identities.forEach { (path, identity) -> if (identity != null) gameIdentityMap[path] = identity }
         }
-        identities.forEach { (path, identity) -> if (identity != null) gameIdentityMap[path] = identity }
     }
 
     LaunchedEffect(currentGame) { onGameModeChanged(currentGame != null) }
