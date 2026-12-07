@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.view.Surface
-import com.leixiaoli.gamehall.core.jni.ArcadeNative
+import com.leixiaoli.gamehall.core.jni.ArcadeNative\nimport com.leixiaoli.gamehall.DiagnosticLogger
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,7 +37,7 @@ class ArcadeEngine(private val context: Context) {
             validationError = "街机运行桥接库未能加载"
             return false
         }
-        if (!rom.isFile || !rom.extension.equals("zip", true)) {
+        DiagnosticLogger.record("ARCADE", "JNI 桥接库已加载")\n        if (!rom.isFile || !rom.extension.equals("zip", true)) {
             validationError = "所选文件不是有效的街机 ZIP ROM"
             return false
         }
@@ -45,7 +45,7 @@ class ArcadeEngine(private val context: Context) {
         // PGM titles (including Oriental Legend) require the PGM BIOS archive
         // beside the game ROM because that directory is exposed as libretro's system directory.
         val pgmTitles = setOf("orlegend", "orlegende", "orlegendc", "orlegendca", "orlegend111c", "orlegend111t", "orlegend105k")
-        if (rom.nameWithoutExtension.lowercase() in pgmTitles) {
+        if (rom.nameWithoutExtension.lowercase() in pgmTitles) {\n            DiagnosticLogger.record("ARCADE", "检测到 PGM 游戏，检查 pgm.zip BIOS")
             val bios = File(rom.parentFile, "pgm.zip")
             if (!bios.isFile || bios.length() < 1024L || !runCatching {
                     java.util.zip.ZipFile(bios).use { zip -> zip.entries().hasMoreElements() }
@@ -81,12 +81,12 @@ class ArcadeEngine(private val context: Context) {
             }
             if (validationError.isNotEmpty()) return false
         }
-        if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) return false
+        DiagnosticLogger.markNativeStage("即将 dlopen MAME 核心；core=${core.absolutePath}")\n        ArcadeNative.setDiagnosticPath(DiagnosticLogger.nativeStagePath())\n        DiagnosticLogger.markNativeStage("即将执行 retro_init / retro_load_game")\n        if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) {\n            validationError = ArcadeNative.lastError()\n            DiagnosticLogger.record("ARCADE_ERROR", "原生核心加载失败：${validationError}")\n            return false\n        }\n        DiagnosticLogger.markNativeStage("retro_load_game 成功；准备初始化音频与游戏循环")
         loaded = true
         paused = false
         padBits.set(0)
         turboMask.set(0)
-        startAudio(ArcadeNative.audioSampleRate().takeIf { it in 8000..192000 } ?: 48000)
+        DiagnosticLogger.record("ARCADE", "核心加载成功；分辨率=${ArcadeNative.videoWidth()}x${ArcadeNative.videoHeight()}；采样率=${ArcadeNative.audioSampleRate()}")\n        startAudio(ArcadeNative.audioSampleRate().takeIf { it in 8000..192000 } ?: 48000)
         running.set(true)
         thread = thread(name = "mame2016-loop", isDaemon = true) {
             var frameCounter = 0L
