@@ -64,6 +64,7 @@ unserialize_t p_unserialize = nullptr;
 set_controller_t p_set_controller = nullptr;
 
 std::string g_system_dir;
+std::string g_content_dir;
 std::string g_save_dir;
 std::string g_error;
 std::string g_diagnostic_path;
@@ -293,7 +294,7 @@ bool environment(unsigned command, void* data) {
             if (data) *static_cast<const char**>(data) = g_save_dir.c_str();
             return true;
         case RETRO_ENVIRONMENT_GET_CONTENT_DIRECTORY:
-            if (data) *static_cast<const char**>(data) = g_system_dir.c_str();
+            if (data) *static_cast<const char**>(data) = g_content_dir.c_str();
             return true;
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
             if (data) static_cast<retro_log_callback*>(data)->log = core_log;
@@ -354,7 +355,13 @@ bool load_core(const std::string& corePath, const std::string& romPath,
     g_video_callback_count.store(0);
     diagnostic_stage("native: dlopen MAME shared core");
     g_system_dir = systemDir;
+    const size_t contentSlash = romPath.find_last_of('/');
+    g_content_dir = contentSlash == std::string::npos ? systemDir : romPath.substr(0, contentSlash);
     g_save_dir = saveDir;
+    ALOGI("MAME platform system directory: %s", g_system_dir.c_str());
+    ALOGI("MAME content/ROM directory: %s", g_content_dir.c_str());
+    diagnostic_log(("PLATFORM_SYSTEM_DIRECTORY: " + g_system_dir).c_str());
+    diagnostic_log(("CONTENT_ROM_DIRECTORY: " + g_content_dir).c_str());
     g_pad.store(0);
     g_pixel_format.store(RETRO_PIXEL_FORMAT_XRGB8888);
     g_core = dlopen(corePath.c_str(), RTLD_NOW | RTLD_LOCAL);

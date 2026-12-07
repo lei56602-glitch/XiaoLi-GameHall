@@ -47,19 +47,57 @@ class ArcadeEngine(private val context: Context) {
             return false
         }
         unload()
-        // PGM titles (including Oriental Legend) require the PGM BIOS archive
-        // beside the game ROM because that directory is exposed as libretro's system directory.
-        val pgmTitles = setOf("orlegend", "orlegende", "orlegendc", "orlegendca", "orlegend111c", "orlegend111t", "orlegend105k")
-        if (rom.nameWithoutExtension.lowercase() in pgmTitles) {
-            DiagnosticLogger.record("ARCADE", "检测到 PGM 游戏，检查 pgm.zip BIOS")
-            val bios = File(rom.parentFile, "pgm.zip")
-            if (!bios.isFile || bios.length() < 1024L || !runCatching {
-                    java.util.zip.ZipFile(bios).use { zip -> zip.entries().hasMoreElements() }
-                }.getOrDefault(false)) {
-                validationError = "缺少 PGM BIOS：请将 pgm.zip 与西游释厄传 ROM 一起导入"
-                DiagnosticLogger.record("BIOS_ERROR", validationError + "；目录=${rom.parent}")
+        // Identify IGS PGM hardware by the MAME 0.174 driver ID (ROMset name), not its storage folder.
+        val driver = rom.nameWithoutExtension.lowercase()
+        val pgmDrivers = setOf("orlegend", "orlegende", "orlegendc", "orlegendca", "orlegend111c", "orlegend111t", "orlegend111k", "orlegend105k", "drgw2", "dw2v100x", "drgw2c", "drgw2j", "drgw2hk", "drgw3", "drgw3105", "drgw3103", "drgw3100", "dwex", "kov", "kov115", "kov100", "kovplus", "kovplusa", "kovsgqyz", "kovsgqyza", "kovsgqyzb", "kovsh", "kovsh103", "kovsh102", "kovsh101", "kovsh100", "kovqhsgs", "photoy2k", "photoy2k104", "photoy2k102", "py2k2", "pgm3in1", "killbld", "killbld104", "puzlstar", "olds103t", "olds", "olds100", "olds100a", "kov2", "kov2106", "kov2103", "kov2102", "kov2101", "kov2100", "kov2p", "kov2p204", "kov2p202", "ddp2", "ddp2101", "ddp2100", "ddp2hk", "ddp2101hk", "ddp2100hk", "ddp2k", "ddp2101k", "ddp2100k", "ddp2j", "ddp2101j", "ddp2100j", "ddp2t", "ddp2101t", "ddp2100t", "ddp2c", "ddp2101c", "ddp2100c", "dw2001", "dwpc", "puzzli2", "puzzli2s", "martmast", "martmastc", "martmastc102", "dmnfrnt", "dmnfrnta", "dmnfrntb", "dmnfrntpcb", "theglad", "theglad100", "theglad101", "thegladpcb", "oldsplus", "kovshp", "kovshpa", "kovytzy", "kovshxas", "kovlsqh", "kovlsqh2", "kovlsjb", "kovlsjba", "killbldp", "svg", "svgtw", "svgpcb", "happy6", "happy6101", "ket", "ket1", "keta", "ketb", "ketarr10", "ketarrf", "ketarr15", "ketarrs15", "ketarr151", "ketarrs151", "ketarr", "ketbl", "espgal", "espgalbl", "ddpdoj", "ddpdoja", "ddpdojb", "ddpdojblk", "ddpdojblka", "ddpdojblkbl")
+        val platform = if (driver in pgmDrivers) "pgm" else "arcade"
+        val platformDir = if (platform == "pgm") File(context.filesDir, "arcade_systems/pgm") else File(systemDir)
+        if (!platformDir.exists() && !platformDir.mkdirs()) {
+            validationError = "无法创建街机系统目录：" + platformDir.absolutePath
+            DiagnosticLogger.record("ARCADE_PLATFORM_ERROR", validationError)
+            return false
+        }
+        DiagnosticLogger.record("ARCADE_PLATFORM", "MAME 驱动=" + driver + "；硬件平台=" + platform + "；ROM目录=" + rom.parent + "；系统目录=" + platformDir.absolutePath)
+
+        if (platform == "pgm") {
+            DiagnosticLogger.record("BIOS_CHECK", "检查 PGM BIOS 必需芯片及 ZIP 完整性")
+            val sourceBios = File(rom.parentFile, "pgm.zip")
+            val targetBios = File(platformDir, "pgm.zip")
+            val validBios = runCatching {
+                if (!sourceBios.isFile || sourceBios.length() < 1024L) return@runCatching false
+                java.util.zip.ZipFile(sourceBios).use { zip ->
+                    val entries = zip.entries()
+                    val names = mutableSetOf<String>()
+                    val buffer = ByteArray(64 * 1024)
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        if (entry.size <= 0L) return@use false
+                        names.add(entry.name.substringAfterLast('/').lowercase())
+                        zip.getInputStream(entry).use { input -> while (input.read(buffer) != -1) { } }
+                    }
+                    val mainBios = "pgm_p01s.u20" in names || "pgm_p02s.u20" in names
+                    mainBios && "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                }
+            }.getOrDefault(false)
+            if (!validBios) {
+                validationError = "PGM BIOS 不完整或损坏：必须包含 pgm_p01s.u20/pgm_p02s.u20（二选一）、pgm_t01s.rom、pgm_m01s.rom"
+                DiagnosticLogger.record("BIOS_ERROR", validationError + "；来源=" + sourceBios.absolutePath)
                 return false
             }
+            val copied = runCatching {
+                sourceBios.copyTo(targetBios, overwrite = true)
+                java.util.zip.ZipFile(targetBios).use { zip ->
+                    val names = zip.entries().asSequence().filter { !it.isDirectory }.map { it.name.substringAfterLast('/').lowercase() }.toSet()
+                    ("pgm_p01s.u20" in names || "pgm_p02s.u20" in names) && "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                }
+            }.getOrDefault(false)
+            if (!copied) {
+                validationError = "PGM BIOS 复制到专用系统目录失败或复核不通过"
+                DiagnosticLogger.record("BIOS_ERROR", validationError + "；目标=" + targetBios.absolutePath)
+                return false
+            }
+            DiagnosticLogger.record("BIOS_OK", "PGM BIOS 芯片完整性检查通过；已部署到 " + targetBios.absolutePath)
         }
         // The MAME core is packaged as an APK asset, not a JNI library.
         // Modern Android may keep JNI libraries unextracted inside the APK, so
@@ -94,7 +132,7 @@ class ArcadeEngine(private val context: Context) {
         DiagnosticLogger.markNativeStage("即将 dlopen MAME 核心；core=${core.absolutePath}")
         ArcadeNative.setDiagnosticPath(DiagnosticLogger.nativeStagePath())
         DiagnosticLogger.markNativeStage("即将执行 retro_init / retro_load_game")
-        if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) {
+        if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, platformDir.absolutePath, saveDir)) {
             validationError = ArcadeNative.lastError()
             DiagnosticLogger.record("ARCADE_ERROR", "原生核心加载失败：${validationError}")
             return false
