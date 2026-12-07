@@ -16,7 +16,7 @@ object ArcadeNative {
         }.getOrDefault(false)
     }
 
-    external fun loadCore(corePath: String, romPath: String, systemDir: String, saveDir: String): Boolean
+    external fun setDiagnosticPath(path: String)\n    external fun loadCore(corePath: String, romPath: String, systemDir: String, saveDir: String): Boolean
     external fun unload()
     external fun runFrame()
     external fun reset()
