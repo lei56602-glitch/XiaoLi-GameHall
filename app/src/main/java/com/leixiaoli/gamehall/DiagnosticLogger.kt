@@ -68,6 +68,8 @@ object DiagnosticLogger {
             if (file.isFile) append(file.readText())
             val stage = stageFile
             if (stage?.isFile == true) append("\n[LAST_NATIVE_STAGE] ").append(stage.readText()).append('\n')
+            val nativeLog = stage?.let { File(it.parentFile, "last-native-stage.log") }
+            if (nativeLog?.isFile == true) append("\n[NATIVE_CORE_LOG]\n").append(nativeLog.readText())
         }.ifBlank { "暂无诊断记录" }
     }
 
