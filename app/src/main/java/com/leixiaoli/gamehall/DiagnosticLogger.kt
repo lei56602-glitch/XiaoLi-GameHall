@@ -16,6 +16,7 @@ import java.util.Locale
  */
 object DiagnosticLogger {
     private const val MAX_BYTES = 2L * 1024L * 1024L
+    private const val REPORT_LIMIT = 80_000
     @Volatile private var logFile: File? = null
     @Volatile private var stageFile: File? = null
 
@@ -32,7 +33,6 @@ object DiagnosticLogger {
             previous?.uncaughtException(thread, error)
         }
     }
-
 
     /**
      * Android keeps OS-authored exit records (including native tombstone traces)
@@ -116,7 +116,22 @@ object DiagnosticLogger {
 
     fun nativeStagePath(): String = stageFile?.absolutePath.orEmpty()
 
-    private fun readUtf8Capped(file: File, maxBytes: Int): String {
+    /**
+     * 原生层（MAME 核心、tombstone）写出来的不是纯 UTF-8，硬按 UTF-8 解码会把整篇变成问号，
+     * 真正有用的那几行（signal 11、backtrace、库路径）也一起丢了。
+     * 先严格按 UTF-8 解，解不动就按字节降级，至少保住可读的 ASCII 行。
+     */
+    private fun decode(raw: ByteArray): String = try {
+        java.nio.charset.Charset.forName("UTF-8").newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(raw)).toString()
+    } catch (e: Exception) {
+        String(raw, Charsets.ISO_8859_1)
+    }
+
+    /** 只读头部（适合 stage、tombstone 这类头部才是重点的文件）。 */
+    private fun readHeadCapped(file: File, maxBytes: Int): String {
         if (!file.isFile || maxBytes <= 0) return ""
         val output = ByteArrayOutputStream()
         file.inputStream().use { input ->
@@ -129,37 +144,91 @@ object DiagnosticLogger {
                 remaining -= count
             }
         }
-        val raw = output.toByteArray()
-        // 原生层（MAME 核心、tombstone）写出来的不是纯 UTF-8，硬按 UTF-8 解码会把整篇变成问号，
-        // 真正有用的那几行（signal 11、backtrace、库路径）也一起丢了。
-        // 先严格按 UTF-8 解，解不动就按字节降级，至少保住可读的 ASCII 行。
-        val content = try {
-            java.nio.charset.Charset.forName("UTF-8").newDecoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(raw)).toString()
-        } catch (e: Exception) {
-            String(raw, Charsets.ISO_8859_1)
+        return decode(output.toByteArray())
+    }
+
+    /** 只读尾部（应用日志这类最新内容在尾部）。 */
+    private fun readTailCapped(file: File, maxBytes: Int): String {
+        if (!file.isFile || maxBytes <= 0) return ""
+        val length = file.length()
+        if (length <= 0) return ""
+        val start = (length - maxBytes).coerceAtLeast(0L)
+        return runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                raf.seek(start)
+                val size = (length - start).toInt()
+                val buffer = ByteArray(size)
+                var read = 0
+                while (read < size) {
+                    val count = raf.read(buffer, read, size - read)
+                    if (count <= 0) break
+                    read += count
+                }
+                decode(buffer.copyOf(read))
+            }
+        }.getOrDefault("")
+    }
+
+    /**
+     * tombstone 里真正有用的是头部（signal、fault addr、寄存器）和 backtrace，
+     * 后面成百上千行是内存映射（Rrd mr mw me / pad=4kB / [page size compat]），
+     * 全塞进报告只会把关键行冲淡，导出也会超长失败。这里只抽头部 + backtrace。
+     */
+    private fun tombstoneDigest(text: String, maxHead: Int = 60, maxBacktrace: Int = 60): String {
+        if (text.isBlank()) return "（空）"
+        val lines = text.lines()
+        val out = ArrayList<String>()
+        val start = lines.indexOfFirst { it.contains("*** *** ***") }.let { if (it >= 0) it else 0 }
+        var index = start
+        while (index < lines.size && out.size < maxHead) {
+            val line = lines[index]
+            val lower = line.lowercase()
+            if (lower.contains("memory map") || lower.contains("build id list")) break
+            out.add(line)
+            index++
         }
-        return if (file.length() > maxBytes) content + "\n[日志内容过长，已截取；原文件仍保留]" else content
+        val backtrace = lines.indexOfFirst { it.trimStart().startsWith("backtrace:") }
+        if (backtrace >= 0) {
+            out.add("...")
+            lines.drop(backtrace).take(maxBacktrace).forEach { out.add(it) }
+        }
+        if (out.isEmpty()) return text.take(4000)
+        return out.joinToString("\n")
     }
 
     @Synchronized
     fun readAll(): String = runCatching {
         val file = logFile ?: return "诊断日志尚未初始化"
+        val builder = StringBuilder()
+        if (file.isFile) {
+            builder.append("[APP_LOG_TAIL]\n").append(readTailCapped(file, 64 * 1024)).append('\n')
+        }
         val previous = File(file.parentFile, "xiaoli-diagnostics.previous.log")
-        buildString {
-            if (previous.isFile) append(readUtf8Capped(previous, 512 * 1024)).append('\n')
-            if (file.isFile) append(readUtf8Capped(file, 1024 * 1024))
-            val stage = stageFile
-            if (stage?.isFile == true) append("\n[LAST_NATIVE_STAGE] ").append(readUtf8Capped(stage, 16 * 1024)).append('\n')
-            val nativeLog = stage?.let { File(it.parentFile, "last-native-stage.log") }
-            if (nativeLog?.isFile == true) append("\n[NATIVE_CORE_LOG]\n").append(readUtf8Capped(nativeLog, 512 * 1024))
-            stage?.parentFile?.listFiles()?.filter { it.name.startsWith("previous-exit-") && it.name.endsWith(".trace") }?.forEach { trace ->
-                append("\n[ANDROID_NATIVE_TOMBSTONE: ").append(trace.name).append("]\n")
-                append(runCatching { readUtf8Capped(trace, 512 * 1024) }.getOrDefault("无法读取跟踪文件"))
+        if (previous.isFile) {
+            builder.append("[APP_LOG_PREVIOUS_TAIL]\n").append(readTailCapped(previous, 16 * 1024)).append('\n')
+        }
+        val stage = stageFile
+        if (stage?.isFile == true) {
+            builder.append("[LAST_NATIVE_STAGE] ").append(readHeadCapped(stage, 4096)).append('\n')
+        }
+        val nativeLog = stage?.let { File(it.parentFile, "last-native-stage.log") }
+        if (nativeLog?.isFile == true) {
+            builder.append("[NATIVE_CORE_LOG_TAIL]\n").append(readTailCapped(nativeLog, 24 * 1024)).append('\n')
+        }
+        stage?.parentFile?.listFiles()
+            ?.filter { it.name.startsWith("previous-exit-") && it.name.endsWith(".trace") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(2)
+            ?.forEach { trace ->
+                builder.append("\n[CRASH_TRACE ").append(trace.name).append("]\n")
+                builder.append(tombstoneDigest(readHeadCapped(trace, 512 * 1024)))
+                builder.append('\n')
             }
-        }.ifBlank { "暂无诊断记录" }
+        var text = builder.toString().ifBlank { "暂无诊断记录" }
+        if (text.length > REPORT_LIMIT) {
+            text = text.take(REPORT_LIMIT) + "\n[报告过长，已截断]"
+        }
+        text
     }.getOrElse { error ->
         "读取诊断日志失败：${error.javaClass.simpleName}: ${error.message ?: "未知错误"}"
     }
