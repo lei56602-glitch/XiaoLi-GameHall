@@ -1529,7 +1529,33 @@ private fun GameDownloadPage(
                         isFocusable = true
                         isFocusableInTouchMode = true
                         descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-                        webViewClient = WebViewClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView, pageUrl: String?) {
+                                super.onPageFinished(view, pageUrl)
+                                val navigationScript = """
+                                    (function() {
+                                      const nodes = document.querySelectorAll('a,button,input,textarea,select,[role="button"],[onclick],[tabindex]');
+                                      nodes.forEach(function(el) {
+                                        if (el.tabIndex < 0) el.tabIndex = 0;
+                                        el.style.scrollMargin = '24px';
+                                      });
+                                      if (!document.getElementById('xiaoli-tv-focus-style')) {
+                                        const style = document.createElement('style');
+                                        style.id = 'xiaoli-tv-focus-style';
+                                        style.textContent = ':focus-visible{outline:3px solid #168BFF!important;outline-offset:3px!important;border-radius:6px} input,textarea{caret-color:#168BFF!important}';
+                                        document.head.appendChild(style);
+                                      }
+                                      document.addEventListener('focusin', function(event) {
+                                        const el = event.target;
+                                        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) {
+                                          setTimeout(function(){ el.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'}); }, 120);
+                                        }
+                                      }, true);
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(navigationScript, null)
+                            }
+                        }
                         webChromeClient = WebChromeClient()
                         setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
                             runCatching {
