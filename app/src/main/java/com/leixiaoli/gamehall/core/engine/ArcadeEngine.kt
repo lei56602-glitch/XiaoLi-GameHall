@@ -149,7 +149,7 @@ class ArcadeEngine(private val context: Context) {
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
                 size, AudioTrack.MODE_STREAM, AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
             ).also { it.play() }
-        }
+        }.onFailure { DiagnosticLogger.record("AUDIO_ERROR", "初始化街机音频失败", it) }
     }
 
     private fun stopAudio() {
