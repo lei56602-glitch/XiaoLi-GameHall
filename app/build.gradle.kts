@@ -7,7 +7,6 @@ plugins {
 // 临时适配：这台 vivo（MT6993 / Mali）在 Skia Vulkan 后端绘制"带模糊阴影的圆角按钮"时，
 // 驱动会在编译着色器阶段把整个进程带崩（tombstone 顶帧是 ShadowCircularRRectOp::onExecute）。
 // 构建前把 Compose 的 .shadow(...) 调用去掉：只影响按钮外观（少一层投影），不影响功能。
-// 确认能稳定进游戏后，可以把阴影改回"预渲染图片"的方式加回去。
 val diagnosticsSourceDir = file("src/main/java/com/leixiaoli/gamehall")
 val stripComposeShadows = tasks.register("stripComposeShadows") {
     doLast {
@@ -47,13 +46,23 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-23")
             }
         }
-        versionCode = 5
-        versionName = "0.5.1"
+        versionCode = 6
+        versionName = "0.5.2"
     }
 
     buildTypes {
+        debug {
+            // 关键：不再做 debuggable 包。
+            // debuggable=true 时系统只做 verify 不做预编译，dex 直接在内存里解释执行，
+            // 所有界面代码(含 Compose)都跑在 解释器 + JIT 上，
+            // 而 ART 的 Jit::MaybeDoOnStackReplacement 在这台 Android 17 上会空指针崩进程。
+            // 改成非 debuggable 后系统会正常 dex2oat 预编译，代码以编译产物运行，绕开该路径。
+            isDebuggable = false
+            isJniDebuggable = false
+        }
         release {
             isMinifyEnabled = false
+            isDebuggable = false
         }
     }
 
