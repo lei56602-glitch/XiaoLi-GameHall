@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.app.ApplicationExitInfo
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,7 +66,16 @@ object DiagnosticLogger {
                     val trace = info.traceInputStream
                     if (trace != null) {
                         trace.use { input ->
-                            val bytes = input.readBytes().take(1024 * 1024).toByteArray()
+                            val output = ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (total < 1024 * 1024) {
+                                val count = input.read(buffer, 0, minOf(buffer.size, 1024 * 1024 - total))
+                                if (count <= 0) break
+                                output.write(buffer, 0, count)
+                                total += count
+                            }
+                            val bytes = output.toByteArray()
                             val file = File(logFile?.parentFile, "previous-exit-${info.timestamp}.trace")
                             file.writeBytes(bytes)
                             record("PREVIOUS_PROCESS_EXIT", "系统崩溃跟踪已保存：${file.name}；bytes=${bytes.size}")
