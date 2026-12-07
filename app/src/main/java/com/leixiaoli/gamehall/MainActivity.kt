@@ -668,7 +668,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     val platform = GamePlatformDetector.detect(staging)
                                     if (platform == null) {
                                         staging.delete()
-                                        target.delete()
                                         createdFile = null
                                         skipped++
                                         failures.add("$name：文件头无效")
@@ -895,9 +894,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         } else {
                                             importScope.launch {
                                                 val found = withContext(Dispatchers.IO) {
-                                                    directory.listFiles()?.filter { file ->
-                                                        file.isFile && GamePlatformDetector.detect(file) != null
-                                                    }.orEmpty()
+                                                    (directory.listFiles().orEmpty().asList() + arcadeDirectory.listFiles().orEmpty().asList())
+                                                        .distinctBy { it.absolutePath }
+                                                        .filter { file -> file.isFile && GamePlatformDetector.detect(file) != null }
                                                 }
                                                 if (!importingGames) {
                                                     val existingPaths = games.map { it.absolutePath }.toSet()
