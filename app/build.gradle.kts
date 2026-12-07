@@ -28,6 +28,10 @@ val stripComposeShadows = tasks.register("stripComposeShadows") {
 
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(stripComposeShadows) }
 
+// 固定签名：仓库里带一份 ci/xiaoli-debug.jks.b64，CI 检出后解到 app/keystore/xiaoli-debug.jks。
+// 以前靠 actions/cache 保存 ~/.android/debug.keystore，缓存一失效签名就换，手机上直接报“签名冲突、装不上”。
+val fixedKeystore = file("keystore/xiaoli-debug.jks")
+
 android {
     namespace = "com.leixiaoli.gamehall"
     compileSdk = 37
@@ -46,8 +50,19 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-23")
             }
         }
-        versionCode = 6
-        versionName = "0.5.2"
+        versionCode = 7
+        versionName = "0.5.3"
+    }
+
+    signingConfigs {
+        if (fixedKeystore.exists()) {
+            create("fixed") {
+                storeFile = fixedKeystore
+                storePassword = "xiaoli2026"
+                keyAlias = "xiaoli"
+                keyPassword = "xiaoli2026"
+            }
+        }
     }
 
     buildTypes {
@@ -59,10 +74,16 @@ android {
             // 改成非 debuggable 后系统会正常 dex2oat 预编译，代码以编译产物运行，绕开该路径。
             isDebuggable = false
             isJniDebuggable = false
+            if (fixedKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
         }
         release {
             isMinifyEnabled = false
             isDebuggable = false
+            if (fixedKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
         }
     }
 
