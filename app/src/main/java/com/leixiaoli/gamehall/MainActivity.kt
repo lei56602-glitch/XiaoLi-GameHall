@@ -368,8 +368,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 
     // 下载自动导入采用持久轮询，不依赖一次性的下载完成广播。
     // pending_id 在下载开始时立即持久化；应用重启后 LaunchedEffect 会继续检测。
-    LaunchedEffect(pendingDownloadId, directory) {
-        val id = pendingDownloadId ?: return@LaunchedEffect
+    LaunchedEffect(pendingDownloadIds, directory) {
+        val id = pendingDownloadIds.minOrNull() ?: return@LaunchedEffect
         var finished = false
         while (!finished) {
             val statusResult = runCatching {
