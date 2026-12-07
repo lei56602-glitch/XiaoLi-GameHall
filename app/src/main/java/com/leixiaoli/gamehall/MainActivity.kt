@@ -60,6 +60,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -750,39 +753,50 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             Row(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF000000))))) {
                 if (wideLayout) {
                     Column(
-                        Modifier.width(148.dp).fillMaxHeight().focusGroup()
-                            .background(Color(0xFF111113)).verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.width(190.dp).fillMaxHeight().focusGroup()
+                            .background(Brush.verticalGradient(listOf(Color(0xFF111827), Color(0xFF090D16))))
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("小李游戏厅", color = Color(0xFFF5F5F7), fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 16.dp))
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(Modifier.size(38.dp).background(Brush.linearGradient(listOf(Color(0xFF21C7F5), Color(0xFF176BFF))), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                TabIcon("游戏库", true)
+                            }
+                            Text("小李游戏厅", color = Color(0xFFF5F7FC), fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                         listOf("游戏库", "导入", "下载", "存档", "手柄设置", "设置").forEach { tab ->
                             var tabFocused by remember(tab) { mutableStateOf(false) }
-                            Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(72.dp)
+                            Row(
+                                Modifier.fillMaxWidth().height(62.dp)
                                     .then(if (tab == "游戏库") Modifier.focusRequester(mainTvFocusRequester) else Modifier)
                                     .onFocusChanged { tabFocused = it.isFocused }
                                     .background(
-                                        if (tabFocused) Color(0xFF183B59) else if (selectedTab == tab) Color(0xFF242426) else Color.Transparent,
-                                        RoundedCornerShape(14.dp)
+                                        if (tabFocused) Brush.horizontalGradient(listOf(Color(0xFF087EFF), Color(0xFF0755B8)))
+                                        else if (selectedTab == tab) Brush.horizontalGradient(listOf(Color(0xFF1D2B42), Color(0xFF172338)))
+                                        else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+                                        RoundedCornerShape(16.dp)
                                     )
-                                    .border(
-                                        if (tabFocused) 3.dp else 0.dp,
-                                        if (tabFocused) Color(0xFF64D2FF) else Color.Transparent,
-                                        RoundedCornerShape(14.dp)
-                                    )
+                                    .border(if (tabFocused) 2.dp else 1.dp, if (tabFocused) Color(0xFF42C9FF) else if (selectedTab == tab) Color(0xFF29415F) else Color.Transparent, RoundedCornerShape(16.dp))
                                     .clickable {
                                         if (tab == "导入") {
                                             selectedTab = "游戏库"
                                             importer.launch(arrayOf("*/*"))
                                         } else selectedTab = tab
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                TabIcon(tab, selectedTab == tab)
-                                Text(if (tab == "手柄设置") "手柄与遥控器" else tab, color = if (selectedTab == tab) Color(0xFF64D2FF) else Color(0xFF9AA5B8),
-                                    fontSize = 14.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Normal)
+                                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { TabIcon(tab, selectedTab == tab || tabFocused) }
+                                Text(if (tab == "手柄设置") "手柄设置" else tab,
+                                    color = if (selectedTab == tab || tabFocused) Color.White else Color(0xFFADB9CC),
+                                    fontSize = 15.sp, fontWeight = if (selectedTab == tab || tabFocused) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1)
                             }
                         }
                     }
@@ -914,10 +928,12 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 )
                             }
                         } else {
-                            LazyColumn(
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(if (wideLayout) 3 else 2),
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 items(filteredGames, key = { it.absolutePath }) { game ->
                                     val identity = gameIdentityMap[game.absolutePath]
@@ -925,66 +941,57 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                         identity?.takeIf { it.manuallyNamed }?.displayName ?: GamePlatformDetector.displayName(game)
                                         else identity?.displayName ?: cleanGameName(game)
                                     val isTank = title.contains("坦克")
-                                    var gameCardFocused by remember(game.absolutePath) { mutableStateOf(false) }
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .onFocusChanged { gameCardFocused = it.isFocused }
-                                            .background(Color(0xFF1C1C1E), RoundedCornerShape(20.dp))
-                                            .border(if (gameCardFocused) 3.dp else 1.dp, if (gameCardFocused) Color(0xFF64D2FF) else Color(0xFF38383A), RoundedCornerShape(20.dp))
-                                            .clickable { currentGame = game }
-                                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        Modifier.fillMaxWidth().focusGroup()
+                                            .background(Color(0xFF151C2A), RoundedCornerShape(20.dp))
+                                            .border(1.dp, Color(0xFF2B3B54), RoundedCornerShape(20.dp))
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
-                                            Modifier.size(76.dp)
+                                            Modifier.fillMaxWidth().height(126.dp)
                                                 .background(
                                                     Brush.linearGradient(
                                                         if (isTank) listOf(Color(0xFF344A42), Color(0xFF202A27))
-                                                        else listOf(Color(0xFF3B3448), Color(0xFF24212D))
+                                                        else listOf(Color(0xFF263B63), Color(0xFF201F36))
                                                     ),
-                                                    RoundedCornerShape(13.dp)
+                                                    RoundedCornerShape(14.dp)
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (game.extension.equals("zip", true)) {
-                                                Text("ARCADE", color = Color(0xFFD7ECFF), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                                Text("ARCADE", color = Color(0xFFD7ECFF), fontSize = 14.sp, fontWeight = FontWeight.Black)
                                             } else GameCover(context, identity, title)
                                         }
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                            Spacer(Modifier.height(5.dp))
-                                            Text(
-                                                when {
-                                                    identity?.manuallyNamed == true && identity.databaseName != null ->
-                                                        "手动命名 · 原名：${identity.databaseName}"
-                                                    identity?.manuallyNamed == true -> "手动命名 · 未匹配数据库"
-                                                    identity?.recognized == true && identity.displayName.equals(identity.databaseName, ignoreCase = true) ->
-                                                        "已识别 · 英文原名"
-                                                    identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
-                                                    title == "未识别游戏" -> "未识别 · 可手动命名"
-                                                    game.extension.equals("zip", true) -> "街机 ROMset · MAME 2016 · ${game.length() / 1024} KB"
-                                                    else -> "未匹配数据库 · FC / NES · ${game.length() / 1024} KB"
-                                                },
-                                                color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
-                                            )
-                                            if (title == "未识别游戏") {
-                                                Text("原文件：${game.name}", color = Color(0xFF7F8BA0), fontSize = 10.sp, maxLines = 1)
-                                            }
+                                        Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(
+                                            when {
+                                                identity?.manuallyNamed == true && identity.databaseName != null -> "手动命名 · 原名：${identity.databaseName}"
+                                                identity?.manuallyNamed == true -> "手动命名 · 未匹配数据库"
+                                                identity?.recognized == true && identity.displayName.equals(identity.databaseName, ignoreCase = true) -> "已识别 · 英文原名"
+                                                identity?.recognized == true -> identity.databaseName ?: "已识别游戏"
+                                                game.extension.equals("zip", true) -> "街机 · ${game.length() / 1024} KB"
+                                                else -> "FC · ${game.length() / 1024} KB"
+                                            },
+                                            color = Color(0xFFAAB5C7), fontSize = 12.sp, maxLines = 1
+                                        )
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            PremiumButton(
+                                                onClick = { currentGame = game },
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                                shape = RoundedCornerShape(22.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF), contentColor = Color.White),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) { Text("▶ 开始游戏", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                            PremiumTextButton(
+                                                onClick = { renameGameFile = game; renameGameDraft = title },
+                                                modifier = Modifier.weight(0.72f).height(42.dp),
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                            ) { Text("✎ 改名", color = Color(0xFFB9C9E2), fontSize = 13.sp, maxLines = 1) }
                                         }
-                                        PremiumTextButton(onClick = {
-                                            renameGameFile = game
-                                            renameGameDraft = title
-                                        }) { Text("改名", color = Color(0xFF9DB5D4), fontSize = 12.sp) }
-                                        PremiumButton(
-                                            onClick = { currentGame = game },
-                                            shape = RoundedCornerShape(26.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF), contentColor = Color.White),
-                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp, vertical = 7.dp),
-                                            modifier = Modifier.height(42.dp)
-                                        ) { Text("开始", color = Color(0xFF53E0A5), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                                     }
                                 }
+                            }
                             }
                         }
                     }
