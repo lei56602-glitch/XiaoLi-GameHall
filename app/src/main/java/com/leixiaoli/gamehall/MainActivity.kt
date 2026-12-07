@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leixiaoli.gamehall.core.engine.GameEngineFacade
+import com.leixiaoli.gamehall.DiagnosticLogger
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import java.io.File
@@ -147,6 +148,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticLogger.initialize(applicationContext)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -202,6 +204,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     var importingGames by remember { mutableStateOf(false) }
     val importScope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("游戏库") }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val gameIdentityMap = remember { mutableStateMapOf<String, NesGameIdentity>() }
     var renameGameFile by remember { mutableStateOf<File?>(null) }
     var renameGameDraft by remember { mutableStateOf("") }
@@ -1081,6 +1084,46 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         Spacer(Modifier.height(18.dp))
                         PremiumButton(onClick = { selectedTab = "手柄设置" }) {
                             Text("实体手柄设置 / 连接检测 / 按键映射  →")
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        PremiumButton(onClick = { showDiagnostics = true }) {
+                            Text("故障诊断 / 闪退日志 / 导出记录  →")
+                        }
+                        if (showDiagnostics) {
+                            AlertDialog(
+                                onDismissRequest = { showDiagnostics = false },
+                                title = { Text("故障诊断日志") },
+                                text = {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            "自动记录游戏加载、BIOS、动态库、核心初始化、首帧、原生错误和未捕获异常。日志仅保存在本机。",
+                                            color = Color(0xFF9BA8BC), fontSize = 12.sp
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            DiagnosticLogger.readAll().takeLast(14000),
+                                            color = Color(0xFFE4EAF4), fontSize = 10.sp,
+                                            modifier = Modifier.fillMaxWidth().height(300.dp).verticalScroll(rememberScrollState())
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "小李游戏厅故障诊断日志")
+                                            putExtra(Intent.EXTRA_TEXT, DiagnosticLogger.readAll())
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "导出诊断日志"))
+                                    }) { Text("导出日志") }
+                                },
+                                dismissButton = {
+                                    Row {
+                                        TextButton(onClick = { DiagnosticLogger.clear() }) { Text("清空") }
+                                        TextButton(onClick = { showDiagnostics = false }) { Text("关闭") }
+                                    }
+                                }
+                            )
                         }
                         Spacer(Modifier.height(18.dp))
                         Text("隐私与存储", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
