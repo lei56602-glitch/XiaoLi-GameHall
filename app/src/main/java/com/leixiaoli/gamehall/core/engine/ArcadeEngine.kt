@@ -124,10 +124,13 @@ class ArcadeEngine(private val context: Context) {
                 ArcadeNative.runFrame()
                 if (frameCounter == 0L) DiagnosticLogger.markNativeStage("首帧 retro_run 已返回；进入稳定运行")
                 frameCounter++
-                if (frameCounter % 300L == 0L) DiagnosticLogger.markNativeStage("游戏运行中；已执行帧数=$frameCounter")
+                if (frameCounter % 60L == 0L) DiagnosticLogger.markNativeStage("第 $frameCounter 帧已返回；准备读取音频")
                 val count = ArcadeNative.readAudio(audioBuffer)
+                if (frameCounter % 60L == 0L) DiagnosticLogger.markNativeStage("第 $frameCounter 帧音频读取完成；样本帧数=$count")
                 if (count > 0) audioTrack?.write(audioBuffer, 0, count * 2, AudioTrack.WRITE_NON_BLOCKING)
+                if (frameCounter % 60L == 0L) DiagnosticLogger.markNativeStage("第 $frameCounter 帧音频输出完成；准备更新画面回调")
                 onFrame()
+                if (frameCounter % 60L == 0L) DiagnosticLogger.markNativeStage("第 $frameCounter 帧全部处理完成")
                 val target = if (fastForward) 1_000_000L else 1_000_000_000L / 60
                 val remaining = target - (System.nanoTime() - start)
                 if (remaining > 0) Thread.sleep(remaining / 1_000_000L, (remaining % 1_000_000L).toInt())
