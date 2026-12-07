@@ -43,6 +43,7 @@ class ArcadeEngine(private val context: Context) {
         DiagnosticLogger.record("ARCADE", "JNI 桥接库已加载")
         if (!rom.isFile || !rom.extension.equals("zip", true)) {
             validationError = "所选文件不是有效的街机 ZIP ROM"
+            DiagnosticLogger.record("ROM_ERROR", validationError + "；文件=${rom.absolutePath}")
             return false
         }
         unload()
@@ -56,6 +57,7 @@ class ArcadeEngine(private val context: Context) {
                     java.util.zip.ZipFile(bios).use { zip -> zip.entries().hasMoreElements() }
                 }.getOrDefault(false)) {
                 validationError = "缺少 PGM BIOS：请将 pgm.zip 与西游释厄传 ROM 一起导入"
+                DiagnosticLogger.record("BIOS_ERROR", validationError + "；目录=${rom.parent}")
                 return false
             }
         }
@@ -84,7 +86,10 @@ class ArcadeEngine(private val context: Context) {
             } catch (e: Exception) {
                 "APK 中缺少 MAME 2016 核心文件，或复制失败：" + (e.message ?: "未知错误")
             }
-            if (validationError.isNotEmpty()) return false
+            if (validationError.isNotEmpty()) {
+                DiagnosticLogger.record("CORE_ASSET_ERROR", validationError)
+                return false
+            }
         }
         DiagnosticLogger.markNativeStage("即将 dlopen MAME 核心；core=${core.absolutePath}")
         ArcadeNative.setDiagnosticPath(DiagnosticLogger.nativeStagePath())
