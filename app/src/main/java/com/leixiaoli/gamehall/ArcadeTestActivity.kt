@@ -3,11 +3,13 @@ package com.leixiaoli.gamehall
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -23,8 +25,8 @@ import java.io.File
  *   1) 这个页面能稳定跑游戏  -> 问题在原来那套 Compose 界面；
  *   2) 这个页面也 0.3 秒内闪退 -> 问题在 MAME 核心/系统运行时，跟界面无关。
  *
- * 同一包里有多个 LAUNCHER 入口时，桌面点哪个图标系统不一定稳，所以右上角提供
- * “进入游戏厅”按钮作为兵底，永远不会因误进本页而无法回到主界面。
+ * 注意：targetSdk 37 默认强制 edge-to-edge，内容会铺到状态栏下面，
+ * 导致文字盖住通知栏、按钮点不到。所以根布局必须自己处理 system bars 的 inset。
  */
 class ArcadeTestActivity : Activity() {
     private var engine: ArcadeEngine? = null
@@ -37,6 +39,28 @@ class ArcadeTestActivity : Activity() {
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight,
+                    insets.systemWindowInsetBottom
+                )
+                insets
+            }
+        }
+        root.requestApplyInsets()
 
         val surface = SurfaceView(this)
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -64,7 +88,7 @@ class ArcadeTestActivity : Activity() {
         status.setTextColor(Color.WHITE)
         status.textSize = 12f
         status.text = "正在启动街机核心"
-        status.setPadding(24, 24, 24, 80)
+        status.setPadding(24, 24, 24, 96)
         root.addView(
             status,
             FrameLayout.LayoutParams(
@@ -141,7 +165,7 @@ class ArcadeTestActivity : Activity() {
             builder.append("导完再回来点这个图标。")
             var shown = 0
             for (zip in zips) {
-                if (shown >= 16) {
+                if (shown >= 14) {
                     break
                 }
                 builder.append("\n").append(shortPath(zip))
