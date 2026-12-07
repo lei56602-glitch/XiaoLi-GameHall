@@ -19,7 +19,7 @@ errors = []
 
 def needed(path):
     out = subprocess.check_output(["readelf", "-d", path], text=True, errors="replace")
-    return re.findall(r"Shared library: \\[(.*?)\\]", out)
+    return re.findall(r"Shared library: \[(.*?)\]", out)
 
 def inspect(path):
     path = os.path.realpath(path)
@@ -39,7 +39,7 @@ if not os.path.isfile(CORE):
     sys.exit(f"ERROR: MAME core not found: {CORE}")
 inspect(CORE)
 if errors:
-    print("\\n".join(errors), file=sys.stderr)
+    print("\n".join(errors), file=sys.stderr)
     sys.exit("ERROR: unresolved MAME ELF dependencies; refusing to build APK")
 print("ELF dependency audit passed.")
 for path in sorted(seen):
