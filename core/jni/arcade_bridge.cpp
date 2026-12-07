@@ -73,7 +73,7 @@ bool g_first_frame_logged = false;
 void diagnostic_stage(const char* stage) {
     if (!g_diagnostic_path.empty()) {
         std::ofstream out(g_diagnostic_path, std::ios::trunc);
-        if (out) out << stage << "\\n";
+        if (out) out << stage << "\n";
     }
     __android_log_print(ANDROID_LOG_INFO, "XiaoLiArcade", "STAGE: %s", stage);
 }
@@ -81,7 +81,7 @@ void diagnostic_stage(const char* stage) {
 void diagnostic_log(const char* message) {
     if (g_diagnostic_log_path.empty()) return;
     std::ofstream out(g_diagnostic_log_path, std::ios::app);
-    if (out) out << "[NATIVE] " << message << "\\n";
+    if (out) out << "[NATIVE] " << message << "\n";
 }
 std::atomic<int> g_pad{0};
 std::atomic<int> g_pixel_format{RETRO_PIXEL_FORMAT_XRGB8888};
