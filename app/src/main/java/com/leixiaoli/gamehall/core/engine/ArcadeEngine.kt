@@ -33,6 +33,17 @@ class ArcadeEngine(private val context: Context) {
     fun loadRom(rom: File, systemDir: String, saveDir: String, onFrame: () -> Unit): Boolean {
         if (!ensureLoaded() || !rom.isFile || !rom.extension.equals("zip", true)) return false
         unload()
+        // PGM titles (including Oriental Legend) require the PGM BIOS archive
+        // beside the game ROM because that directory is exposed as libretro's system directory.
+        val pgmTitles = setOf("orlegend", "orlegende", "orlegendc", "orlegendca", "orlegend111c", "orlegend111t", "orlegend105k")
+        if (rom.nameWithoutExtension.lowercase() in pgmTitles) {
+            val bios = File(rom.parentFile, "pgm.zip")
+            if (!bios.isFile || bios.length() < 1024L || !runCatching {
+                    java.util.zip.ZipFile(bios).use { zip -> zip.entries().hasMoreElements() }
+                }.getOrDefault(false)) {
+                return false
+            }
+        }
         val core = File(context.applicationInfo.nativeLibraryDir, "libmame2016_libretro_android.so")
         if (!core.isFile || core.length() < 1024L * 1024L) return false
         if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) return false
