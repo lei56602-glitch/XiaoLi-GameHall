@@ -1023,6 +1023,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 persistPendingDownloads(pendingDownloadIds + id)
                                 Toast.makeText(context, "下载已开始，完成后会自动加入已导入游戏", Toast.LENGTH_LONG).show()
                             },
+                            onDownloadCancelled = { id -> persistPendingDownloads(pendingDownloadIds - id) },
                             onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                         )
                     }
@@ -1222,6 +1223,24 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 }
 
+private data class DownloadProgressUi(
+    val id: Long,
+    val title: String,
+    val status: String,
+    val downloaded: Long,
+    val total: Long,
+    val running: Boolean
+)
+
+private fun formatDownloadBytes(bytes: Long): String {
+    if (bytes < 1024L) return "${bytes} B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+    return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+}
+
 @Composable
 private fun GameDownloadPage(
     url: String,
@@ -1230,6 +1249,7 @@ private fun GameDownloadPage(
     activeDownloadIds: Set<Long>,
     onSelectFolder: () -> Unit,
     onDownloadStarted: (Long) -> Unit,
+    onDownloadCancelled: (Long) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
@@ -1254,6 +1274,45 @@ private fun GameDownloadPage(
     }
 
     var sourceManagementExpanded by remember { mutableStateOf(false) }
+    var taskRows by remember { mutableStateOf(emptyList<DownloadProgressUi>()) }
+    LaunchedEffect(activeDownloadIds) {
+        while (true) {
+            val snapshot = withContext(Dispatchers.IO) {
+                activeDownloadIds.sorted().mapNotNull { id ->
+                    runCatching {
+                        manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                            if (!cursor.moveToFirst()) null else {
+                                val titleIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TITLE)
+                                val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                                val reasonIndex = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+                                val bytesIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                                val totalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                                val statusCode = cursor.getInt(statusIndex)
+                                val statusText = when (statusCode) {
+                                    DownloadManager.STATUS_PENDING -> "排队中"
+                                    DownloadManager.STATUS_RUNNING -> "下载中"
+                                    DownloadManager.STATUS_PAUSED -> "已暂停"
+                                    DownloadManager.STATUS_SUCCESSFUL -> "下载完成 · 等待校验导入"
+                                    DownloadManager.STATUS_FAILED -> "下载失败（${cursor.getInt(reasonIndex)}）"
+                                    else -> "状态未知"
+                                }
+                                DownloadProgressUi(
+                                    id = id,
+                                    title = cursor.getString(titleIndex) ?: "游戏下载",
+                                    status = statusText,
+                                    downloaded = cursor.getLong(bytesIndex).coerceAtLeast(0L),
+                                    total = cursor.getLong(totalIndex).coerceAtLeast(-1L),
+                                    running = statusCode == DownloadManager.STATUS_PENDING || statusCode == DownloadManager.STATUS_RUNNING || statusCode == DownloadManager.STATUS_PAUSED
+                                )
+                            }
+                        }
+                    }.getOrNull()
+                }
+            }
+            taskRows = snapshot
+            delay(1000)
+        }
+    }
     var webViewFocused by remember { mutableStateOf(false) }
     var browserReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1307,6 +1366,43 @@ private fun GameDownloadPage(
                 onClick = { sourceManagementExpanded = !sourceManagementExpanded },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
             ) { Text(if (sourceManagementExpanded) "收起管理" else "管理下载源", color = Color(0xFF64D2FF), fontSize = if (largeScreen) 14.sp else 12.sp) }
+        }
+
+        if (taskRows.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().height(112.dp)
+                    .background(Color(0xFF111827), RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0xFF2B3B54), RoundedCornerShape(14.dp))
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("下载任务 · ${taskRows.size} 个", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                taskRows.forEach { task ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(task.title, color = Color(0xFFE8EEF8), fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(task.status, color = Color(0xFF64D2FF), fontSize = 11.sp)
+                            if (task.running) {
+                                PremiumTextButton(onClick = {
+                                    manager.remove(task.id)
+                                    onDownloadCancelled(task.id)
+                                }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
+                                    Text("取消", color = Color(0xFFFF9A9A), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        val progress = if (task.total > 0L) (task.downloaded.toFloat() / task.total.toFloat()).coerceIn(0f, 1f) else 0f
+                        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF29364B), CircleShape)) {
+                            if (task.total > 0L) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color(0xFF0A84FF), CircleShape))
+                        }
+                        Text(
+                            if (task.total > 0L) "${(progress * 100).toInt()}% · ${formatDownloadBytes(task.downloaded)} / ${formatDownloadBytes(task.total)}"
+                            else "${formatDownloadBytes(task.downloaded)} · 总大小未知",
+                            color = Color(0xFF98A7BB), fontSize = 10.sp
+                        )
+                    }
+                }
+            }
         }
 
         if (sourceManagementExpanded) {
