@@ -78,6 +78,7 @@ object DiagnosticLogger {
         logFile?.delete()
         logFile?.parentFile?.let { File(it, "xiaoli-diagnostics.previous.log").delete() }
         stageFile?.delete()
+        stageFile?.parentFile?.let { File(it, "last-native-stage.log").delete() }
         record("APP", "诊断日志已清空")
     }
 }
