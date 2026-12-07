@@ -1542,7 +1542,7 @@ private fun GameDownloadPage(
                                       if (!document.getElementById('xiaoli-tv-focus-style')) {
                                         const style = document.createElement('style');
                                         style.id = 'xiaoli-tv-focus-style';
-                                        style.textContent = ':focus-visible{outline:3px solid #168BFF!important;outline-offset:3px!important;border-radius:6px} input,textarea{caret-color:#168BFF!important}';
+                                        style.textContent = ':focus-visible{outline:3px solid #168BFF!important;outline-offset:3px!important;border-radius:6px} input,textarea{color:#111!important;background-color:#fff!important;caret-color:#168BFF!important}';
                                         document.head.appendChild(style);
                                       }
                                       document.addEventListener('focusin', function(event) {
