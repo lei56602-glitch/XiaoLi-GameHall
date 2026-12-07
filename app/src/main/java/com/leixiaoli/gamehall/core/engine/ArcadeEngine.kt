@@ -60,44 +60,70 @@ class ArcadeEngine(private val context: Context) {
         DiagnosticLogger.record("ARCADE_PLATFORM", "MAME 驱动=" + driver + "；硬件平台=" + platform + "；ROM目录=" + rom.parent + "；系统目录=" + platformDir.absolutePath)
 
         if (platform == "pgm") {
-            DiagnosticLogger.record("BIOS_CHECK", "检查 PGM BIOS 必需芯片及 ZIP 完整性")
+            DiagnosticLogger.record("BIOS_CHECK", "检查 PGM BIOS ZIP 可读性、完整性并部署；具体芯片匹配交由 MAME 核心核验")
             val sourceBios = File(rom.parentFile, "pgm.zip")
             val targetBios = File(platformDir, "pgm.zip")
-            val validBios = runCatching {
+            var biosEntryNames = emptyList<String>()
+            val readableBios = runCatching {
                 if (!sourceBios.isFile || sourceBios.length() < 1024L) return@runCatching false
                 java.util.zip.ZipFile(sourceBios).use { zip ->
                     val entries = zip.entries()
-                    val names = mutableSetOf<String>()
+                    val names = mutableListOf<String>()
                     val buffer = ByteArray(64 * 1024)
+                    var totalUncompressed = 0L
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
                         if (entry.isDirectory) continue
-                        if (entry.size <= 0L) return@use false
-                        names.add(entry.name.substringAfterLast('/').lowercase())
-                        zip.getInputStream(entry).use { input -> while (input.read(buffer) != -1) { } }
+                        names.add(entry.name)
+                        zip.getInputStream(entry).use { input ->
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                totalUncompressed += count
+                            }
+                        }
                     }
-                    val mainBios = "pgm_p01s.u20" in names || "pgm_p02s.u20" in names
-                    mainBios && "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                    biosEntryNames = names
+                    names.isNotEmpty() && totalUncompressed > 0L
                 }
             }.getOrDefault(false)
-            if (!validBios) {
-                validationError = "PGM BIOS 不完整或损坏：必须包含 pgm_p01s.u20/pgm_p02s.u20（二选一）、pgm_t01s.rom、pgm_m01s.rom"
+            DiagnosticLogger.record(
+                "BIOS_CONTENT",
+                "PGM BIOS ZIP条目（\u0024{biosEntryNames.size}个）：" +
+                    biosEntryNames.joinToString("；").take(3500)
+            )
+            if (!readableBios) {
+                validationError = "PGM BIOS ZIP 无法读取或为空；请检查文件是否为完整 ZIP。"
                 DiagnosticLogger.record("BIOS_ERROR", validationError + "；来源=" + sourceBios.absolutePath)
                 return false
             }
             val copied = runCatching {
                 sourceBios.copyTo(targetBios, overwrite = true)
                 java.util.zip.ZipFile(targetBios).use { zip ->
-                    val names = zip.entries().asSequence().filter { !it.isDirectory }.map { it.name.substringAfterLast('/').lowercase() }.toSet()
-                    ("pgm_p01s.u20" in names || "pgm_p02s.u20" in names) && "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                    val entries = zip.entries()
+                    var count = 0
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        zip.getInputStream(entry).use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (input.read(buffer) != -1) { }
+                        }
+                        count++
+                    }
+                    count > 0
                 }
             }.getOrDefault(false)
             if (!copied) {
-                validationError = "PGM BIOS 复制到专用系统目录失败或复核不通过"
+                validationError = "PGM BIOS ZIP 复制到专用系统目录失败或完整性复核不通过"
                 DiagnosticLogger.record("BIOS_ERROR", validationError + "；目标=" + targetBios.absolutePath)
                 return false
             }
-            DiagnosticLogger.record("BIOS_OK", "PGM BIOS 芯片完整性检查通过；已部署到 " + targetBios.absolutePath)
+            DiagnosticLogger.record(
+                "BIOS_OK",
+                "PGM BIOS ZIP 已通过读取/完整性检查并部署到 " + targetBios.absolutePath +
+                    "；芯片名称与 ROM CRC 将由 MAME 核心按实际 ROMset 继续核验"
+            )
         }
         // The MAME core is packaged as an APK asset, not a JNI library.
         // Modern Android may keep JNI libraries unextracted inside the APK, so
