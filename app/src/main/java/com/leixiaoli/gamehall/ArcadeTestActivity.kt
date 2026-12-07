@@ -1,6 +1,7 @@
 package com.leixiaoli.gamehall
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -22,7 +23,8 @@ import java.io.File
  *   1) 这个页面能稳定跑游戏  -> 问题在原来那套 Compose 界面；
  *   2) 这个页面也 0.3 秒内闪退 -> 问题在 MAME 核心/系统运行时，跟界面无关。
  *
- * ROM 位置不写死：在应用自己的目录里递归搜 orlegend.zip，找不到就把搜到的压缩包列出来。
+ * 同一包里有多个 LAUNCHER 入口时，桌面点哪个图标系统不一定稳，所以右上角提供
+ * “进入游戏厅”按钮作为兵底，永远不会因误进本页而无法回到主界面。
  */
 class ArcadeTestActivity : Activity() {
     private var engine: ArcadeEngine? = null
@@ -62,13 +64,29 @@ class ArcadeTestActivity : Activity() {
         status.setTextColor(Color.WHITE)
         status.textSize = 12f
         status.text = "正在启动街机核心"
-        status.setPadding(24, 24, 24, 24)
+        status.setPadding(24, 24, 24, 80)
         root.addView(
             status,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START
+            )
+        )
+
+        val toLibrary = Button(this)
+        toLibrary.text = "进入游戏厅"
+        toLibrary.textSize = 12f
+        toLibrary.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+        }
+        root.addView(
+            toLibrary,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
             )
         )
 
@@ -118,7 +136,9 @@ class ArcadeTestActivity : Activity() {
         val rom = zips.firstOrNull { it.name.equals("orlegend.zip", true) }
         if (rom == null) {
             val builder = StringBuilder()
-            builder.append("没找到 orlegend.zip，应用目录里共 ").append(zips.size).append(" 个压缩包：")
+            builder.append("没找到 orlegend.zip，应用目录里共 ").append(zips.size).append(" 个压缩包。")
+            builder.append("\n先点右上角「进入游戏厅」导入 orlegend.zip（最好连 pgm.zip 一起），")
+            builder.append("导完再回来点这个图标。")
             var shown = 0
             for (zip in zips) {
                 if (shown >= 16) {
