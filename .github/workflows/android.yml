@@ -94,6 +94,12 @@ jobs:
         run: |
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH"
+          CORE_ASSET="assets/cores/libmame2016_libretro_android.so"
+          unzip -Z1 "$APK_PATH" | grep -Fx "$CORE_ASSET"
+          unzip -p "$APK_PATH" "$CORE_ASSET" > /tmp/mame2016-packaged.so
+          test "$(stat -c%s /tmp/mame2016-packaged.so)" -gt 1048576
+          readelf -h /tmp/mame2016-packaged.so | grep -E 'AArch64|ARM aarch64'
+          echo "Verified MAME core is physically present in the APK."
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | tee /tmp/xiaoli-apk-badging.txt
           VERSION_CODE=$(awk -F'= ' '/versionCode =/ {gsub(/[^0-9]/, "", $2); print $2; exit}' app/build.gradle.kts)
