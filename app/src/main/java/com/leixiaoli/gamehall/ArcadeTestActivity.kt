@@ -22,7 +22,7 @@ import java.io.File
  *   1) 这个页面能稳定跑游戏  -> 问题在原来那套 Compose 界面；
  *   2) 这个页面也 0.3 秒内闪退 -> 问题在 MAME 核心/系统运行时，跟界面无关。
  *
- * 按钮位置和原来的街机手感无关，只保证能投币、能按 START、能按 A/B。
+ * ROM 位置不写死：在应用自己的目录里递归搜 orlegend.zip，找不到就把搜到的压缩包列出来。
  */
 class ArcadeTestActivity : Activity() {
     private var engine: ArcadeEngine? = null
@@ -32,8 +32,6 @@ class ArcadeTestActivity : Activity() {
         DiagnosticLogger.initialize(applicationContext)
         val arcade = ArcadeEngine(this)
         engine = arcade
-
-        val rom = File(filesDir, "games/ARCADE/orlegend.zip")
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -62,7 +60,7 @@ class ArcadeTestActivity : Activity() {
 
         val status = TextView(this)
         status.setTextColor(Color.WHITE)
-        status.textSize = 13f
+        status.textSize = 12f
         status.text = "正在启动街机核心"
         status.setPadding(24, 24, 24, 24)
         root.addView(
@@ -116,14 +114,29 @@ class ArcadeTestActivity : Activity() {
 
         setContentView(root)
 
-        if (!rom.isFile) {
-            status.text = "找不到 ROM：" + rom.absolutePath
+        val zips = scanZips()
+        val rom = zips.firstOrNull { it.name.equals("orlegend.zip", true) }
+        if (rom == null) {
+            val builder = StringBuilder()
+            builder.append("没找到 orlegend.zip，应用目录里共 ").append(zips.size).append(" 个压缩包：")
+            var shown = 0
+            for (zip in zips) {
+                if (shown >= 16) {
+                    break
+                }
+                builder.append("\n").append(shortPath(zip))
+                shown++
+            }
+            status.textSize = 11f
+            status.text = builder.toString()
             return
         }
 
+        status.text = "ROM：" + shortPath(rom)
+
         val ok = arcade.loadRom(
             rom,
-            File(filesDir, "games/ARCADE").absolutePath,
+            rom.parentFile?.absolutePath ?: filesDir.absolutePath,
             File(filesDir, "saves").apply { mkdirs() }.absolutePath
         ) { }
         if (ok) {
@@ -132,6 +145,33 @@ class ArcadeTestActivity : Activity() {
             status.text = "核心启动失败：" + arcade.lastError()
             Toast.makeText(this, arcade.lastError(), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun scanZips(): List<File> {
+        val found = mutableListOf<File>()
+        val roots = mutableListOf<File?>()
+        roots.add(filesDir)
+        roots.add(getExternalFilesDir(null))
+        for (top in roots) {
+            if (top == null || !top.isDirectory) {
+                continue
+            }
+            for (file in top.walkTopDown()) {
+                if (found.size >= 60) {
+                    break
+                }
+                if (file.isFile && file.name.lowercase().endsWith(".zip")) {
+                    found.add(file)
+                }
+            }
+        }
+        return found
+    }
+
+    private fun shortPath(file: File): String {
+        val base = filesDir.absolutePath
+        val path = file.absolutePath
+        return if (path.startsWith(base)) path.substring(base.length) else path
     }
 
     override fun onDestroy() {
