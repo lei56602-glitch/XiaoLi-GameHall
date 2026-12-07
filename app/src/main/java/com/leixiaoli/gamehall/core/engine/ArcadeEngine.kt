@@ -54,10 +54,32 @@ class ArcadeEngine(private val context: Context) {
                 return false
             }
         }
-        val core = File(context.applicationInfo.nativeLibraryDir, "libmame2016_libretro_android.so")
+        // The MAME core is packaged as an APK asset, not a JNI library.
+        // Modern Android may keep JNI libraries unextracted inside the APK, so
+        // dlopen() cannot reliably use nativeLibraryDir for a separately loaded core.
+        val coreDir = File(context.filesDir, "cores")
+        val core = File(coreDir, "libmame2016_libretro_android.so")
         if (!core.isFile || core.length() < 1024L * 1024L) {
-            validationError = "MAME 2016 核心文件不存在或不完整"
-            return false
+            validationError = try {
+                coreDir.mkdirs()
+                val temp = File(coreDir, "mame2016.tmp")
+                context.assets.open("cores/libmame2016_libretro_android.so").use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (!temp.isFile || temp.length() < 1024L * 1024L) {
+                    temp.delete()
+                    throw IllegalStateException("APK 内的 MAME 核心文件大小异常")
+                }
+                if (core.exists()) core.delete()
+                if (!temp.renameTo(core)) {
+                    temp.copyTo(core, overwrite = true)
+                    temp.delete()
+                }
+                ""
+            } catch (e: Exception) {
+                "APK 中缺少 MAME 2016 核心文件，或复制失败：" + (e.message ?: "未知错误")
+            }
+            if (validationError.isNotEmpty()) return false
         }
         if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) return false
         loaded = true
