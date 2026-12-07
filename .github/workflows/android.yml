@@ -67,22 +67,15 @@ jobs:
           python3 .github/scripts/audit_elf_dependencies.py "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR"
           sha256sum "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR/libc++_shared.so"
 
-      - name: Restore persistent debug keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: xiaoli-gamehall-debug-keystore-v1
-
-      - name: Ensure persistent debug keystore exists
+      # 关键：签名不再依赖 actions/cache。缓存一旦失效就会重新生成密钥，
+      # 导致手机上“签名冲突、装不上”。现在改为仓库内固定的密钥文件，
+      # 每一次构建的签名完全相同，以后永远可以覆盖安装。
+      - name: Materialize fixed signing keystore
         run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          mkdir -p app/keystore
+          base64 -d ci/xiaoli-debug.jks.b64 > app/keystore/xiaoli-debug.jks
+          test -s app/keystore/xiaoli-debug.jks
+          keytool -list -keystore app/keystore/xiaoli-debug.jks -storepass xiaoli2026 | tail -4
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -105,7 +98,8 @@ jobs:
           unzip -p "$APK_PATH" "$RUNTIME_LIB" > /tmp/apk-audit/libc++_shared.so
           test "$(stat -c%s /tmp/apk-audit/libmame2016_libretro_android.so)" -gt 1048576
           python3 .github/scripts/audit_elf_dependencies.py /tmp/apk-audit/libmame2016_libretro_android.so /tmp/apk-audit
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH" | tee /tmp/xiaoli-apk-signer.txt
+          grep -E 'Verified using v2 scheme \(APK Signature Scheme v2\): true' /tmp/xiaoli-apk-signer.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | tee /tmp/xiaoli-apk-badging.txt
           VERSION_CODE=$(awk -F'= ' '/versionCode =/ {gsub(/[^0-9]/, "", $2); print $2; exit}' app/build.gradle.kts)
           VERSION_NAME=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
