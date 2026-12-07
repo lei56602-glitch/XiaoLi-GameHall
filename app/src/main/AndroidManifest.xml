@@ -23,5 +23,18 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 诊断用：最小界面（纯 SurfaceView + 原生按钮，不含 Compose），
+             装后在桌面单独出现一个图标，用来判断闪退属于界面框架还是 MAME 核心。 -->
+        <activity
+            android:name=".ArcadeTestActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="true"
+            android:label="街机测试(最小界面)"
+            android:resizeableActivity="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
