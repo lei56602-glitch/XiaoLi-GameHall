@@ -66,6 +66,23 @@ set_controller_t p_set_controller = nullptr;
 std::string g_system_dir;
 std::string g_save_dir;
 std::string g_error;
+std::string g_diagnostic_path;
+std::string g_diagnostic_log_path;
+bool g_first_frame_logged = false;
+
+void diagnostic_stage(const char* stage) {
+    if (!g_diagnostic_path.empty()) {
+        std::ofstream out(g_diagnostic_path, std::ios::trunc);
+        if (out) out << stage << "\\n";
+    }
+    __android_log_print(ANDROID_LOG_INFO, "XiaoLiArcade", "STAGE: %s", stage);
+}
+
+void diagnostic_log(const char* message) {
+    if (g_diagnostic_log_path.empty()) return;
+    std::ofstream out(g_diagnostic_log_path, std::ios::app);
+    if (out) out << "[NATIVE] " << message << "\\n";
+}
 std::atomic<int> g_pad{0};
 std::atomic<int> g_pixel_format{RETRO_PIXEL_FORMAT_XRGB8888};
 std::atomic<int> g_width{640};
@@ -241,6 +258,7 @@ void core_log(enum retro_log_level level, const char* format, ...) {
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
     __android_log_print(priority, "MAME2016", "%s", message);
+    diagnostic_log(message);
     if (level == RETRO_LOG_ERROR && g_error.empty()) {
         g_error = std::string("MAME 核心错误：") + message;
     }
@@ -318,6 +336,8 @@ bool load_core(const std::string& corePath, const std::string& romPath,
                const std::string& systemDir, const std::string& saveDir) {
     close_core();
     g_error.clear();
+    g_first_frame_logged = false;
+    diagnostic_stage("native: dlopen MAME shared core");
     g_system_dir = systemDir;
     g_save_dir = saveDir;
     g_pad.store(0);
@@ -328,6 +348,7 @@ bool load_core(const std::string& corePath, const std::string& romPath,
         g_error = std::string("无法加载街机核心：") + (loaderError ? loaderError : "dlopen error");
         return false;
     }
+    diagnostic_stage("native: resolve libretro symbols");
     bool ok = symbol(p_set_environment, "retro_set_environment") &&
         symbol(p_set_video, "retro_set_video_refresh") &&
         symbol(p_set_audio, "retro_set_audio_sample") &&
@@ -360,8 +381,10 @@ bool load_core(const std::string& corePath, const std::string& romPath,
         p_set_controller = reinterpret_cast<set_controller_t>(dlsym(g_core, "retro_set_controller_port_device"));
         p_set_controller(0, RETRO_DEVICE_JOYPAD);
     }
+    diagnostic_stage("native: entering retro_init");
     p_init();
     g_core_initialized = true;
+    diagnostic_stage("native: retro_init returned; entering retro_load_game");
     retro_game_info info{};
     info.path = romPath.c_str();
     if (!p_load_game(&info)) {
@@ -373,6 +396,7 @@ bool load_core(const std::string& corePath, const std::string& romPath,
         return false;
     }
     g_game_loaded = true;
+    diagnostic_stage("native: retro_load_game returned success; querying AV info");
     if (dlsym(g_core, "retro_get_system_av_info")) {
         p_get_av_info = reinterpret_cast<get_av_info_t>(dlsym(g_core, "retro_get_system_av_info"));
         retro_system_av_info av{};
@@ -382,6 +406,7 @@ bool load_core(const std::string& corePath, const std::string& romPath,
         if (av.geometry.base_width > 0 && av.geometry.base_width < 4096) g_width.store(static_cast<int>(av.geometry.base_width));
         if (av.geometry.base_height > 0 && av.geometry.base_height < 4096) g_height.store(static_cast<int>(av.geometry.base_height));
     }
+    diagnostic_stage("native: core initialization complete; first retro_run pending");
     ALOGI("MAME 2016 loaded %s", romPath.c_str());
     return true;
 }
@@ -396,6 +421,15 @@ std::string jstring_to_string(JNIEnv* env, jstring value) {
 } // namespace
 
 extern "C" {
+JNIEXPORT void JNICALL
+Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_setDiagnosticPath(JNIEnv* env, jobject, jstring path) {
+    g_diagnostic_path = jstring_to_string(env, path);
+    g_diagnostic_log_path = g_diagnostic_path;
+    const auto dot = g_diagnostic_log_path.find_last_of('.');
+    if (dot != std::string::npos) g_diagnostic_log_path.replace(dot, std::string::npos, ".log");
+    diagnostic_stage("native: diagnostic path configured");
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_loadCore(JNIEnv* env, jobject, jstring corePath,
         jstring romPath, jstring systemDir, jstring saveDir) {
@@ -409,7 +443,11 @@ Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_unload(JNIEnv*, jobject) { clo
 
 JNIEXPORT void JNICALL
 Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_runFrame(JNIEnv*, jobject) {
-    if (g_game_loaded && p_run) p_run();
+    if (g_game_loaded && p_run) {
+        if (!g_first_frame_logged) diagnostic_stage("native: entering first retro_run");
+        p_run();
+        if (!g_first_frame_logged) { g_first_frame_logged = true; diagnostic_stage("native: first retro_run returned"); }
+    }
 }
 
 JNIEXPORT void JNICALL
