@@ -47,10 +47,11 @@ jobs:
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
           sdkmanager --list_installed
 
-      - name: Fetch official MAME 2016 Android ARM64 core
+      - name: Fetch MAME core and stage its C++ runtime
         run: |
           CORE_DIR="app/src/main/assets/cores"
-          mkdir -p "$CORE_DIR" /tmp/mame2016-core
+          JNI_LIB_DIR="app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$CORE_DIR" "$JNI_LIB_DIR" /tmp/mame2016-core
           curl -fL --retry 4 --retry-delay 2 \
             "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mame2016_libretro_android.so.zip" \
             -o /tmp/mame2016-core.zip
@@ -58,13 +59,14 @@ jobs:
           CORE_FILE="$(find /tmp/mame2016-core -type f -name 'mame2016_libretro_android.so' | head -n 1)"
           test -n "$CORE_FILE"
           cp "$CORE_FILE" "$CORE_DIR/libmame2016_libretro_android.so"
-          test -s "$CORE_DIR/libmame2016_libretro_android.so"
+          CXX_RUNTIME="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          test -s "$CXX_RUNTIME"
+          cp "$CXX_RUNTIME" "$JNI_LIB_DIR/libc++_shared.so"
           readelf -h "$CORE_DIR/libmame2016_libretro_android.so" | grep -E 'AArch64|ARM aarch64'
-          echo "MAME core dynamic dependencies:"
-          readelf -d "$CORE_DIR/libmame2016_libretro_android.so" | grep NEEDED || true
-          sha256sum "$CORE_DIR/libmame2016_libretro_android.so"
+          readelf -h "$JNI_LIB_DIR/libc++_shared.so" | grep -E 'AArch64|ARM aarch64'
+          python3 .github/scripts/audit_elf_dependencies.py "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR"
+          sha256sum "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR/libc++_shared.so"
 
-      # Preserve the debug signing identity between Actions runs so updates install over the previous APK.
       - name: Restore persistent debug keystore
         uses: actions/cache@v4
         with:
@@ -90,16 +92,19 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Verify APK signature and package metadata
+      - name: Verify APK signature, core, runtime and dependency closure
         run: |
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH"
           CORE_ASSET="assets/cores/libmame2016_libretro_android.so"
+          RUNTIME_LIB="lib/arm64-v8a/libc++_shared.so"
           unzip -Z1 "$APK_PATH" | grep -Fx "$CORE_ASSET"
-          unzip -p "$APK_PATH" "$CORE_ASSET" > /tmp/mame2016-packaged.so
-          test "$(stat -c%s /tmp/mame2016-packaged.so)" -gt 1048576
-          readelf -h /tmp/mame2016-packaged.so | grep -E 'AArch64|ARM aarch64'
-          echo "Verified MAME core is physically present in the APK."
+          unzip -Z1 "$APK_PATH" | grep -Fx "$RUNTIME_LIB"
+          mkdir -p /tmp/apk-audit
+          unzip -p "$APK_PATH" "$CORE_ASSET" > /tmp/apk-audit/libmame2016_libretro_android.so
+          unzip -p "$APK_PATH" "$RUNTIME_LIB" > /tmp/apk-audit/libc++_shared.so
+          test "$(stat -c%s /tmp/apk-audit/libmame2016_libretro_android.so)" -gt 1048576
+          python3 .github/scripts/audit_elf_dependencies.py /tmp/apk-audit/libmame2016_libretro_android.so /tmp/apk-audit
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | tee /tmp/xiaoli-apk-badging.txt
           VERSION_CODE=$(awk -F'= ' '/versionCode =/ {gsub(/[^0-9]/, "", $2); print $2; exit}' app/build.gradle.kts)
