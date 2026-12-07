@@ -110,6 +110,7 @@ object NesGameCatalog {
     internal fun isUnreadable(value: String): Boolean {
         if (value.isBlank()) return true
         if (value.contains('\uFFFD')) return true
+        if (value.contains("锟斤拷") || value.contains("烫烫烫")) return true
         if (value.matches(Regex("^[0-9\\s._-]+$"))) return true
         val letters = value.count { it.isLetterOrDigit() }
         val odd = value.count { it.code in 0x80..0x9F || it == '锟' || it == '烫' || it == '屯' }
