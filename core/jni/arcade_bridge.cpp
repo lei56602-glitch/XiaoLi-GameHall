@@ -237,8 +237,13 @@ void core_log(enum retro_log_level level, const char* format, ...) {
     else if (level == RETRO_LOG_WARN) priority = ANDROID_LOG_WARN;
     va_list args;
     va_start(args, format);
-    __android_log_vprint(priority, "MAME2016", format, args);
+    char message[1024]{};
+    vsnprintf(message, sizeof(message), format, args);
     va_end(args);
+    __android_log_print(priority, "MAME2016", "%s", message);
+    if (level == RETRO_LOG_ERROR && g_error.empty()) {
+        g_error = std::string("MAME 核心错误：") + message;
+    }
 }
 
 bool environment(unsigned command, void* data) {
@@ -360,7 +365,10 @@ bool load_core(const std::string& corePath, const std::string& romPath,
     retro_game_info info{};
     info.path = romPath.c_str();
     if (!p_load_game(&info)) {
-        g_error = "街机 ROM 加载失败。请检查 ROMset 版本、BIOS 和 ZIP 完整性。";
+        if (g_error.empty()) {
+            g_error = "MAME 核心拒绝加载该 ROM。请核对 ROMset 版本、父 ROM 依赖及 BIOS 文件。";
+        }
+        ALOGE("retro_load_game failed: %s", g_error.c_str());
         close_core();
         return false;
     }
