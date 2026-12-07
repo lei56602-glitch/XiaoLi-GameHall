@@ -271,8 +271,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         "L" -> "L 键"; "R" -> "R 键"; "START" -> "开始"; else -> "选择"
     }
     val downloadPrefs = remember { context.getSharedPreferences("game_download_state", Context.MODE_PRIVATE) }
-    var pendingDownloadId by remember {
-        mutableStateOf(downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L })
+    var pendingDownloadIds by remember {
+        val legacy = downloadPrefs.getLong("pending_id", -1L).takeIf { it > 0L }
+        val stored = downloadPrefs.getStringSet("pending_ids", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+        mutableStateOf(stored + listOfNotNull(legacy))
+    }
+    fun persistPendingDownloads(ids: Set<Long>) {
+        pendingDownloadIds = ids
+        downloadPrefs.edit().putStringSet("pending_ids", ids.map { it.toString() }.toSet()).remove("pending_id").apply()
     }
     // Keep Chromium alive while switching tabs so reopening Downloads does not recreate WebView.
     var downloadWebView by remember { mutableStateOf<WebView?>(null) }
@@ -390,8 +396,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
             val status = record.first
             if (status == DownloadManager.STATUS_FAILED) {
                 Toast.makeText(context, "下载失败，错误代码：${record.second}", Toast.LENGTH_LONG).show()
-                downloadPrefs.edit().remove("pending_id").apply()
-                if (pendingDownloadId == id) pendingDownloadId = null
+                persistPendingDownloads(pendingDownloadIds - id)
+                
                 finished = true
                 continue
             }
@@ -451,8 +457,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 val error = importResult.exceptionOrNull()
                 if (error is InvalidDownloadedRomException) {
                     Toast.makeText(context, error.message ?: "下载文件格式不正确", Toast.LENGTH_LONG).show()
-                    downloadPrefs.edit().remove("pending_id").apply()
-                    if (pendingDownloadId == id) pendingDownloadId = null
+                    persistPendingDownloads(pendingDownloadIds - id)
+                    
                     finished = true
                 } else {
                     // 文件尚未落盘、URI 暂不可读或复制过程异常：不清除任务，继续检测。
@@ -490,8 +496,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                 ).show()
             }
             // 只清除待处理任务状态；绝不删除 Downloads/XiaoLiGameHall 中的原始下载文件。
-            downloadPrefs.edit().remove("pending_id").apply()
-            if (pendingDownloadId == id) pendingDownloadId = null
+            persistPendingDownloads(pendingDownloadIds - id)
+            
             finished = true
         }
     }
@@ -1011,11 +1017,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                             url = GAME_DOWNLOAD_URL,
                             cachedWebView = downloadWebView,
                             onWebViewReady = { downloadWebView = it },
-                            activeDownloadId = pendingDownloadId,
+                            activeDownloadIds = pendingDownloadIds,
                             onSelectFolder = { browserFolderPicker.launch(watchedDownloadTree) },
                             onDownloadStarted = { id ->
-                                pendingDownloadId = id
-                                downloadPrefs.edit().putLong("pending_id", id).apply()
+                                persistPendingDownloads(pendingDownloadIds + id)
                                 Toast.makeText(context, "下载已开始，完成后会自动加入已导入游戏", Toast.LENGTH_LONG).show()
                             },
                             onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
@@ -1222,14 +1227,12 @@ private fun GameDownloadPage(
     url: String,
     cachedWebView: WebView?,
     onWebViewReady: (WebView) -> Unit,
-    activeDownloadId: Long?,
+    activeDownloadIds: Set<Long>,
     onSelectFolder: () -> Unit,
     onDownloadStarted: (Long) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    var localActiveDownloadId by remember { mutableStateOf(activeDownloadId) }
-    LaunchedEffect(activeDownloadId) { localActiveDownloadId = activeDownloadId }
     val manager = remember { context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
     val largeScreen = context.resources.configuration.screenWidthDp >= 720
     val sources = remember {
@@ -1433,26 +1436,19 @@ private fun GameDownloadPage(
                         webViewClient = WebViewClient()
                         webChromeClient = WebChromeClient()
                         setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                            if (localActiveDownloadId != null) {
-                                onMessage("已有下载任务正在进行")
-                            } else {
-                                runCatching {
-                                    val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
-                                        .ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                                    val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                                        .setTitle(fileName)
-                                        .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
-                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                        .setAllowedOverMetered(true)
-                                        .setAllowedOverRoaming(false)
-                                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
-                                    if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                                    CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
-                                    val id = manager.enqueue(request)
-                                    localActiveDownloadId = id
-                                    onDownloadStarted(id)
-                                }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
-                            }
+                            runCatching {
+                                val fileName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType).ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
+                                val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                                    .setTitle(fileName)
+                                    .setDescription("小李游戏厅正在下载游戏，完成后自动校验并加入游戏库")
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setAllowedOverMetered(true)
+                                    .setAllowedOverRoaming(false)
+                                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "XiaoLiGameHall/$fileName")
+                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                CookieManager.getInstance().getCookie(downloadUrl)?.let { request.addRequestHeader("Cookie", it) }
+                                onDownloadStarted(manager.enqueue(request))
+                            }.onFailure { onMessage("无法启动下载：${it.localizedMessage ?: "未知错误"}") }
                         }
                         tag = activeUrl
                         loadUrl(activeUrl)
