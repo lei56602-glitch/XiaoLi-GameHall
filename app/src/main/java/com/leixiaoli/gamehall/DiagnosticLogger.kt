@@ -129,7 +129,18 @@ object DiagnosticLogger {
                 remaining -= count
             }
         }
-        val content = String(output.toByteArray(), Charsets.UTF_8)
+        val raw = output.toByteArray()
+        // 原生层（MAME 核心、tombstone）写出来的不是纯 UTF-8，硬按 UTF-8 解码会把整篇变成问号，
+        // 真正有用的那几行（signal 11、backtrace、库路径）也一起丢了。
+        // 先严格按 UTF-8 解，解不动就按字节降级，至少保住可读的 ASCII 行。
+        val content = try {
+            java.nio.charset.Charset.forName("UTF-8").newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(raw)).toString()
+        } catch (e: Exception) {
+            String(raw, Charsets.ISO_8859_1)
+        }
         return if (file.length() > maxBytes) content + "\n[日志内容过长，已截取；原文件仍保留]" else content
     }
 
