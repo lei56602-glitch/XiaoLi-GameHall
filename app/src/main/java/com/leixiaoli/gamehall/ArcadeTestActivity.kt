@@ -52,24 +52,40 @@ class ArcadeTestActivity : Activity() {
                 arcade.setSurface(null)
             }
         })
-        root.addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
-        @Suppress("UNUSED_VARIABLE")
-        val status = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            text = "正在启动街机核心…"
-            setPadding(24, 24, 24, 24)
-        }
         root.addView(
-            status,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+            surface,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         )
 
+        val status = TextView(this)
+        status.setTextColor(Color.WHITE)
+        status.textSize = 13f
+        status.text = "正在启动街机核心"
+        status.setPadding(24, 24, 24, 24)
+        root.addView(
+            status,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START
+            )
+        )
+
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.HORIZONTAL
+        panel.setBackgroundColor(0x66000000)
+
         val pad = intArrayOf(0)
-        fun key(label: String, bit: Int) {
+        val labels = arrayOf("上", "下", "左", "右", "投币", "START", "打", "跳")
+        // 位定义与 core/jni/arcade_bridge.cpp 的 input_state 一致
+        val bits = intArrayOf(0x10, 0x20, 0x40, 0x80, 0x04, 0x08, 0x02, 0x01)
+        for (index in labels.indices) {
+            val bit = bits[index]
             val button = Button(this)
-            button.text = label
+            button.text = labels[index]
             button.textSize = 12f
             button.setOnTouchListener { view, event ->
                 when (event.actionMasked) {
@@ -89,21 +105,14 @@ class ArcadeTestActivity : Activity() {
             }
             panel.addView(button, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-
-        val panel = LinearLayout(this)
-        panel.orientation = LinearLayout.HORIZONTAL
-        panel.setBackgroundColor(0x66000000)
-        // 位定义与 core/jni/arcade_bridge.cpp 的 input_state 一致
-        key("上", 0x10)
-        key("下", 0x20)
-        key("左", 0x40)
-        key("右", 0x80)
-        key("投币", 0x04)
-        key("START", 0x08)
-        key("打", 0x02)
-        key("跳", 0x01)
-        val panelParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-        root.addView(panel, panelParams)
+        root.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        )
 
         setContentView(root)
 
@@ -112,13 +121,15 @@ class ArcadeTestActivity : Activity() {
             return
         }
 
-        val ok = arcade.loadRom(rom, File(filesDir, "games/ARCADE").absolutePath, File(filesDir, "saves").apply { mkdirs() }.absolutePath) { }
-        status.text = if (ok) {
-            "最小界面运行中（无 Compose）：“ + arcade.videoWidth() + “x” + arcade.videoHeight()
+        val ok = arcade.loadRom(
+            rom,
+            File(filesDir, "games/ARCADE").absolutePath,
+            File(filesDir, "saves").apply { mkdirs() }.absolutePath
+        ) { }
+        if (ok) {
+            status.text = "最小界面运行中（无 Compose）：" + arcade.videoWidth() + "x" + arcade.videoHeight()
         } else {
-            "核心启动失败：" + arcade.lastError()
-        }
-        if (!ok) {
+            status.text = "核心启动失败：" + arcade.lastError()
             Toast.makeText(this, arcade.lastError(), Toast.LENGTH_LONG).show()
         }
     }
