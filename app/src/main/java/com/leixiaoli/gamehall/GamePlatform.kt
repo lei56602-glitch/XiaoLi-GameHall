@@ -71,11 +71,12 @@ object GamePlatformDetector {
             "mslug2" to "合金弹头 2",
             "mslug3" to "合金弹头 3"
         )
-        return known[key] ?: file.nameWithoutExtension
+        val fallback = file.nameWithoutExtension
             .replace('_', ' ')
             .replace(Regex("\\s+"), " ")
             .trim()
-            .ifBlank { "未识别街机游戏" }
+        return known[key] ?: fallback.takeUnless { NesGameCatalog.isUnreadable(it) }
+            ?: "未识别街机游戏"
     }
 }
 
