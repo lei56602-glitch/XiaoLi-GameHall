@@ -97,9 +97,9 @@ object DiagnosticLogger {
                 file.renameTo(old)
             }
             val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-            file.appendText("[$time][$category] $message\n")
+            file.appendText("[$time][$category] $message\n", Charsets.UTF_8)
             if (error != null) {
-                file.appendText(android.util.Log.getStackTraceString(error) + "\n")
+                file.appendText(android.util.Log.getStackTraceString(error) + "\n", Charsets.UTF_8)
             }
         }
     }
@@ -109,29 +109,48 @@ object DiagnosticLogger {
         runCatching {
             val file = stageFile ?: return
             file.parentFile?.mkdirs()
-            file.writeText(stage)
+            file.writeText(stage, Charsets.UTF_8)
         }
         record("NATIVE_STAGE", stage)
     }
 
     fun nativeStagePath(): String = stageFile?.absolutePath.orEmpty()
 
+    private fun readUtf8Capped(file: File, maxBytes: Int): String {
+        if (!file.isFile || maxBytes <= 0) return ""
+        val output = ByteArrayOutputStream()
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            var remaining = maxBytes
+            while (remaining > 0) {
+                val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (count <= 0) break
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+        }
+        val content = String(output.toByteArray(), Charsets.UTF_8)
+        return if (file.length() > maxBytes) content + "\n[日志内容过长，已截取；原文件仍保留]" else content
+    }
+
     @Synchronized
-    fun readAll(): String {
+    fun readAll(): String = runCatching {
         val file = logFile ?: return "诊断日志尚未初始化"
         val previous = File(file.parentFile, "xiaoli-diagnostics.previous.log")
-        return buildString {
-            if (previous.isFile) append(previous.readText()).append('\n')
-            if (file.isFile) append(file.readText())
+        buildString {
+            if (previous.isFile) append(readUtf8Capped(previous, 512 * 1024)).append('\n')
+            if (file.isFile) append(readUtf8Capped(file, 1024 * 1024))
             val stage = stageFile
-            if (stage?.isFile == true) append("\n[LAST_NATIVE_STAGE] ").append(stage.readText()).append('\n')
+            if (stage?.isFile == true) append("\n[LAST_NATIVE_STAGE] ").append(readUtf8Capped(stage, 16 * 1024)).append('\n')
             val nativeLog = stage?.let { File(it.parentFile, "last-native-stage.log") }
-            if (nativeLog?.isFile == true) append("\n[NATIVE_CORE_LOG]\n").append(nativeLog.readText())
+            if (nativeLog?.isFile == true) append("\n[NATIVE_CORE_LOG]\n").append(readUtf8Capped(nativeLog, 512 * 1024))
             stage?.parentFile?.listFiles()?.filter { it.name.startsWith("previous-exit-") && it.name.endsWith(".trace") }?.forEach { trace ->
                 append("\n[ANDROID_NATIVE_TOMBSTONE: ").append(trace.name).append("]\n")
-                append(runCatching { trace.readText() }.getOrDefault("无法读取跟踪文件"))
+                append(runCatching { readUtf8Capped(trace, 512 * 1024) }.getOrDefault("无法读取跟踪文件"))
             }
         }.ifBlank { "暂无诊断记录" }
+    }.getOrElse { error ->
+        "读取诊断日志失败：${error.javaClass.simpleName}: ${error.message ?: "未知错误"}"
     }
 
     @Synchronized

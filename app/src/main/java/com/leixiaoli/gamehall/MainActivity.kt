@@ -1127,12 +1127,18 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 },
                                 confirmButton = {
                                     TextButton(onClick = {
-                                        val share = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_SUBJECT, "小李游戏厅故障诊断日志")
-                                            putExtra(Intent.EXTRA_TEXT, DiagnosticLogger.readAll())
+                                        val logText = DiagnosticLogger.readAll()
+                                        runCatching {
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, "小李游戏厅故障诊断日志")
+                                                putExtra(Intent.EXTRA_TEXT, logText)
+                                            }
+                                            context.startActivity(Intent.createChooser(share, "导出诊断日志"))
+                                        }.onFailure { error ->
+                                            DiagnosticLogger.record("EXPORT_ERROR", "导出诊断日志失败", error)
+                                            Toast.makeText(context, "日志导出失败，记录已保留在应用内", Toast.LENGTH_LONG).show()
                                         }
-                                        context.startActivity(Intent.createChooser(share, "导出诊断日志"))
                                     }) { Text("导出日志") }
                                 },
                                 dismissButton = {
