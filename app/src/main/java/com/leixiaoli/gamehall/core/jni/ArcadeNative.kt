@@ -1,6 +1,7 @@
 package com.leixiaoli.gamehall.core.jni
 
 import android.view.Surface
+import com.leixiaoli.gamehall.DiagnosticLogger
 
 /** JNI facade for the separately loaded MAME 2016 libretro core. */
 object ArcadeNative {
@@ -13,7 +14,7 @@ object ArcadeNative {
             System.loadLibrary("arcadebridge")
             loaded = true
             true
-        }.getOrDefault(false)
+        }.onFailure { DiagnosticLogger.record("JNI_ERROR", "加载 arcadebridge 失败", it) }.getOrDefault(false)
     }
 
     external fun setDiagnosticPath(path: String)
