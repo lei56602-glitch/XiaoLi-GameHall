@@ -194,9 +194,18 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
     val mainTvFocusRequester = remember { FocusRequester() }
     val directory = remember { File(context.filesDir, "games/FC").apply { mkdirs() } }
+    val arcadeDirectory = remember { File(context.filesDir, "games/ARCADE").apply { mkdirs() } }
     val games = remember {
         mutableStateListOf<File>().apply {
-            addAll(directory.listFiles()?.filter { it.isFile && GamePlatformDetector.detect(it) != null } ?: emptyList())
+            directory.listFiles()?.filter { it.isFile && it.extension.equals("zip", true) }?.forEach { oldZip ->
+                val migrated = File(arcadeDirectory, oldZip.name)
+                if (!migrated.exists()) runCatching {
+                    oldZip.copyTo(migrated, overwrite = false)
+                    if (GamePlatformDetector.detect(migrated) == GamePlatform.ARCADE) oldZip.delete() else migrated.delete()
+                }
+            }
+            addAll(directory.listFiles()?.filter { it.isFile && GamePlatformDetector.detect(it) == GamePlatform.NES }.orEmpty())
+            addAll(arcadeDirectory.listFiles()?.filter { it.isFile && GamePlatformDetector.detect(it) == GamePlatform.ARCADE }.orEmpty())
         }
     }
     var currentGame by remember { mutableStateOf<File?>(null) }
@@ -371,7 +380,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
 
     // 下载自动导入采用持久轮询，不依赖一次性的下载完成广播。
     // pending_id 在下载开始时立即持久化；应用重启后 LaunchedEffect 会继续检测。
-    LaunchedEffect(pendingDownloadIds.minOrNull(), directory) {
+    LaunchedEffect(pendingDownloadIds.minOrNull(), directory, arcadeDirectory) {
         val id = pendingDownloadIds.minOrNull() ?: return@LaunchedEffect
         var finished = false
         while (!finished) {
@@ -444,10 +453,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         if ((!isNes && !isArcade) || (isBios && !GamePlatformDetector.isValidZipArchive(temp))) {
                             throw InvalidDownloadedRomException("下载内容不是有效的 NES ROM、街机 ROMset 或 BIOS ZIP")
                         }
-                        val target = uniqueFile(directory, normalizedGameFileName(suggestedName, isArcade || isBios))
-                        if (!temp.renameTo(target)) {
-                            temp.copyTo(target, overwrite = false)
-                        }
+                        val targetDirectory = if (isArcade || isBios) arcadeDirectory else directory
+                        targetDirectory.mkdirs()
+                        val target = uniqueFile(targetDirectory, normalizedGameFileName(suggestedName, isArcade || isBios))
+                        if (!temp.renameTo(target)) temp.copyTo(target, overwrite = false)
                         target
                     } finally {
                         temp.delete()
@@ -506,11 +515,10 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
     }
 
     // 游戏库目录持续巡检：下载导入之外，用户手动放入目录的 ROM 也会自动入库。
-    LaunchedEffect(directory, importingGames) {
+    LaunchedEffect(directory, arcadeDirectory, importingGames) {
         while (true) {
-            val found = directory.listFiles()?.filter { file ->
-                file.isFile && file.length() >= 22L && GamePlatformDetector.detect(file) != null
-            }.orEmpty()
+            val found = (directory.listFiles().orEmpty().asList() + arcadeDirectory.listFiles().orEmpty().asList())
+                .filter { file -> file.isFile && file.length() >= 22L && GamePlatformDetector.detect(file) != null }
             if (!importingGames) {
                 found.forEach { file ->
                     if (games.none { it.absolutePath == file.absolutePath || it.name.equals(file.name, true) }) {
@@ -522,7 +530,7 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
         }
     }
 
-    LaunchedEffect(watchedDownloadTree, directory, importingGames) {
+    LaunchedEffect(watchedDownloadTree, directory, arcadeDirectory, importingGames) {
         val tree = watchedDownloadTree ?: return@LaunchedEffect
         val stableSizes = mutableMapOf<String, Long>()
         while (true) {
@@ -541,14 +549,14 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                     ?: ("browser_" + System.currentTimeMillis() + if (uri.toString().endsWith(".zip")) ".zip" else ".nes")
                 if (GamePlatformDetector.isKnownArcadeBios(externalName) && externalName.endsWith(".zip", true)) {
                     val biosInstalled = withContext(Dispatchers.IO) {
-                        val tempBios = File.createTempFile("browser_bios_", ".zip", directory)
+                        val tempBios = File.createTempFile("browser_bios_", ".zip", arcadeDirectory)
                         try {
                             context.contentResolver.openInputStream(uri)?.use { input ->
                                 tempBios.outputStream().use { output -> input.copyTo(output) }
                             } ?: error("无法读取街机 BIOS")
                             if (!GamePlatformDetector.isValidZipArchive(tempBios)) false
                             else {
-                                tempBios.copyTo(File(directory, normalizedGameFileName(externalName, true)), overwrite = true)
+                                tempBios.copyTo(File(arcadeDirectory, normalizedGameFileName(externalName, true)).also { arcadeDirectory.mkdirs() }, overwrite = true)
                                 true
                             }
                         } finally {
@@ -573,7 +581,9 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         val platform = GamePlatformDetector.detect(temp) ?: return@withContext null
                         val safeName = name.filter { it != '/' && it.code != 92 && !it.isISOControl() }
                             .trim().ifBlank { "browser_" + System.currentTimeMillis() + suffix }
-                        val target = uniqueFile(directory, safeName)
+                        val targetDirectory = if (platform == GamePlatform.ARCADE) arcadeDirectory else directory
+                        targetDirectory.mkdirs()
+                        val target = uniqueFile(targetDirectory, safeName)
                         if (!temp.renameTo(target)) temp.copyTo(target, overwrite = false)
                         val identity = NesGameCatalog.identify(context, target).let {
                             if (platform == GamePlatform.ARCADE) it.copy(displayName = GamePlatformDetector.displayName(target)) else it
@@ -629,7 +639,8 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 val name = queryName(context, uri) ?: "FC_${System.currentTimeMillis()}.nes"
                                 if (GamePlatformDetector.isKnownArcadeBios(name) && name.endsWith(".zip", true)) {
                                     val biosName = normalizedGameFileName(name, true)
-                                    val biosTarget = File(directory, biosName)
+                                    arcadeDirectory.mkdirs()
+                                    val biosTarget = File(arcadeDirectory, biosName)
                                     createdFile = biosTarget
                                     context.contentResolver.openInputStream(uri)?.use { input ->
                                         biosTarget.outputStream().use { output -> input.copyTo(output) }
@@ -649,18 +660,25 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                 } else {
                                     val safeName = name.filter { it != '/' && it != '\\' && !it.isISOControl() }
                                         .trim().ifBlank { "FC_" + System.currentTimeMillis() + ".nes" }
-                                    val target = uniqueFile(directory, safeName)
-                                    createdFile = target
+                                    val staging = File.createTempFile("import_", if (name.endsWith(".zip", true)) ".zip" else ".nes", directory)
+                                    createdFile = staging
                                     context.contentResolver.openInputStream(uri)?.use { input ->
-                                        target.outputStream().use { output -> input.copyTo(output) }
+                                        staging.outputStream().use { output -> input.copyTo(output) }
                                     } ?: error("无法读取文件")
-                                    val platform = GamePlatformDetector.detect(target)
+                                    val platform = GamePlatformDetector.detect(staging)
                                     if (platform == null) {
+                                        staging.delete()
                                         target.delete()
                                         createdFile = null
                                         skipped++
                                         failures.add("$name：文件头无效")
                                     } else {
+                                        val targetDirectory = if (platform == GamePlatform.ARCADE) arcadeDirectory else directory
+                                        targetDirectory.mkdirs()
+                                        val target = uniqueFile(targetDirectory, safeName)
+                                        if (!staging.renameTo(target)) staging.copyTo(target, overwrite = false)
+                                        staging.delete()
+                                        createdFile = target
                                         val identity = NesGameCatalog.identify(context, target).let {
                                             if (platform == GamePlatform.ARCADE) it.copy(displayName = GamePlatformDetector.displayName(target)) else it
                                         }
