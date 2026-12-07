@@ -69,6 +69,8 @@ std::string g_error;
 std::string g_diagnostic_path;
 std::string g_diagnostic_log_path;
 bool g_first_frame_logged = false;
+std::atomic<uint64_t> g_run_frame_count{0};
+std::atomic<uint64_t> g_video_callback_count{0};
 
 void diagnostic_stage(const char* stage) {
     if (!g_diagnostic_path.empty()) {
@@ -193,7 +195,18 @@ void video_refresh(const void* data, unsigned width, unsigned height, size_t pit
         std::lock_guard<std::mutex> lock(g_frame_mutex);
         g_frame.swap(frame);
     }
+    const uint64_t videoCount = g_video_callback_count.fetch_add(1) + 1;
+    if (videoCount % 60 == 0) {
+        char stage[128];
+        std::snprintf(stage, sizeof(stage), "native: video callback %llu converted; entering ANativeWindow draw", static_cast<unsigned long long>(videoCount));
+        diagnostic_stage(stage);
+    }
     draw_surface(g_frame, width, height);
+    if (videoCount % 60 == 0) {
+        char stage[128];
+        std::snprintf(stage, sizeof(stage), "native: video callback %llu draw returned", static_cast<unsigned long long>(videoCount));
+        diagnostic_stage(stage);
+    }
 }
 
 void audio_sample(int16_t left, int16_t right) {
@@ -337,6 +350,8 @@ bool load_core(const std::string& corePath, const std::string& romPath,
     close_core();
     g_error.clear();
     g_first_frame_logged = false;
+    g_run_frame_count.store(0);
+    g_video_callback_count.store(0);
     diagnostic_stage("native: dlopen MAME shared core");
     g_system_dir = systemDir;
     g_save_dir = saveDir;
@@ -444,9 +459,20 @@ Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_unload(JNIEnv*, jobject) { clo
 JNIEXPORT void JNICALL
 Java_com_leixiaoli_gamehall_core_jni_ArcadeNative_runFrame(JNIEnv*, jobject) {
     if (g_game_loaded && p_run) {
+        const uint64_t frame = g_run_frame_count.fetch_add(1) + 1;
         if (!g_first_frame_logged) diagnostic_stage("native: entering first retro_run");
+        if (frame % 60 == 1 && frame > 1) {
+            char stage[128];
+            std::snprintf(stage, sizeof(stage), "native: entering retro_run frame %llu", static_cast<unsigned long long>(frame));
+            diagnostic_stage(stage);
+        }
         p_run();
         if (!g_first_frame_logged) { g_first_frame_logged = true; diagnostic_stage("native: first retro_run returned"); }
+        if (frame % 60 == 0) {
+            char stage[128];
+            std::snprintf(stage, sizeof(stage), "native: retro_run frame %llu returned", static_cast<unsigned long long>(frame));
+            diagnostic_stage(stage);
+        }
     }
 }
 
