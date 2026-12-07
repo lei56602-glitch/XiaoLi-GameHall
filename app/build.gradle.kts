@@ -50,8 +50,8 @@ android {
                 arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-23")
             }
         }
-        versionCode = 7
-        versionName = "0.5.3"
+        versionCode = 8
+        versionName = "0.5.4"
     }
 
     signingConfigs {
