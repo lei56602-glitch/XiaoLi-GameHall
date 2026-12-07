@@ -1,11 +1,13 @@
 package com.leixiaoli.gamehall
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.ContentValues
 import android.content.Context
 import android.os.Build
-import android.app.ApplicationExitInfo
-import java.io.File
+import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,6 +19,7 @@ import java.util.Locale
 object DiagnosticLogger {
     private const val MAX_BYTES = 2L * 1024L * 1024L
     private const val REPORT_LIMIT = 80_000
+    private const val DOWNLOAD_DIR = "Download/小李游戏厅"
     @Volatile private var logFile: File? = null
     @Volatile private var stageFile: File? = null
 
@@ -79,11 +82,40 @@ object DiagnosticLogger {
                             val file = File(logFile?.parentFile, "previous-exit-${info.timestamp}.trace")
                             file.writeBytes(bytes)
                             record("PREVIOUS_PROCESS_EXIT", "系统崩溃跟踪已保存：${file.name}；bytes=${bytes.size}")
+                            // 关键：把原始崩溃文件写到「下载」目录，用户能用文件管理器直接发出去，
+                            // 不再依赖应用内那个有长度限制的分享按钮，也不会被截断。
+                            publishToDownloads(context, "xiaoli-crash-${info.timestamp}.trace", bytes)
                         }
                     }
                 }
             }
+            // 首次启动时顺手把上一次的文本报告也放一份到下载目录，方便直接发送。
+            if (exits.isNotEmpty()) {
+                publishToDownloads(context, "xiaoli-report-${exits[0].timestamp}.txt", readAll().toByteArray(Charsets.UTF_8))
+            }
         }.onFailure { record("DIAGNOSTIC_ERROR", "读取 Android 历史进程退出记录失败", it) }
+    }
+
+    /** 写到公共「下载」目录，Android 10 以上不需要任何权限。 */
+    private fun publishToDownloads(context: Context, name: String, bytes: ByteArray) {
+        runCatching {
+            File(context.getExternalFilesDir(null), name).writeBytes(bytes)
+        }.onFailure { record("DIAGNOSTIC_ERROR", "写应用外部目录失败", it) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, DOWNLOAD_DIR)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) {
+                record("DIAGNOSTIC_ERROR", "下载目录创建失败：$name")
+                return@runCatching
+            }
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            record("PREVIOUS_PROCESS_EXIT", "已存到 $DOWNLOAD_DIR/$name")
+        }.onFailure { record("DIAGNOSTIC_ERROR", "导出到下载目录失败：$name", it) }
     }
 
     @Synchronized
@@ -174,11 +206,15 @@ object DiagnosticLogger {
      * 后面成百上千行是内存映射（Rrd mr mw me / pad=4kB / [page size compat]），
      * 全塞进报告只会把关键行冲淡，导出也会超长失败。这里只抽头部 + backtrace。
      */
-    private fun tombstoneDigest(text: String, maxHead: Int = 60, maxBacktrace: Int = 60): String {
+    private fun tombstoneDigest(text: String, maxHead: Int = 80, maxBacktrace: Int = 120): String {
         if (text.isBlank()) return "（空）"
-        val lines = text.lines()
+        val cleaned = buildString {
+            text.forEach { ch -> if (ch == '\n' || ch == '\t' || ch.code in 32..126) append(ch) }
+        }
+        val lines = cleaned.lines()
         val out = ArrayList<String>()
-        val start = lines.indexOfFirst { it.contains("*** *** ***") }.let { if (it >= 0) it else 0 }
+        val start = lines.indexOfFirst { it.contains("signal ") || it.contains("*** *** ***") }
+            .let { if (it >= 0) it else 0 }
         var index = start
         while (index < lines.size && out.size < maxHead) {
             val line = lines[index]
@@ -192,7 +228,7 @@ object DiagnosticLogger {
             out.add("...")
             lines.drop(backtrace).take(maxBacktrace).forEach { out.add(it) }
         }
-        if (out.isEmpty()) return text.take(4000)
+        if (out.isEmpty()) return cleaned.take(4000)
         return out.joinToString("\n")
     }
 
