@@ -998,7 +998,6 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                                     }
                                 }
                             }
-                            }
                         }
                     }
                 }
