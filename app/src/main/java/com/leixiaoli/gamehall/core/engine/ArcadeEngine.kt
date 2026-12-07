@@ -27,11 +27,20 @@ class ArcadeEngine(private val context: Context) {
     @Volatile private var loaded = false
     @Volatile private var turboPeriodFrames = 6
     @Volatile private var fastForward = false
+    @Volatile private var validationError = ""
 
     fun ensureLoaded(): Boolean = ArcadeNative.ensureLoaded()
 
     fun loadRom(rom: File, systemDir: String, saveDir: String, onFrame: () -> Unit): Boolean {
-        if (!ensureLoaded() || !rom.isFile || !rom.extension.equals("zip", true)) return false
+        validationError = ""
+        if (!ensureLoaded()) {
+            validationError = "街机运行桥接库未能加载"
+            return false
+        }
+        if (!rom.isFile || !rom.extension.equals("zip", true)) {
+            validationError = "所选文件不是有效的街机 ZIP ROM"
+            return false
+        }
         unload()
         // PGM titles (including Oriental Legend) require the PGM BIOS archive
         // beside the game ROM because that directory is exposed as libretro's system directory.
@@ -41,11 +50,15 @@ class ArcadeEngine(private val context: Context) {
             if (!bios.isFile || bios.length() < 1024L || !runCatching {
                     java.util.zip.ZipFile(bios).use { zip -> zip.entries().hasMoreElements() }
                 }.getOrDefault(false)) {
+                validationError = "缺少 PGM BIOS：请将 pgm.zip 与西游释厄传 ROM 一起导入"
                 return false
             }
         }
         val core = File(context.applicationInfo.nativeLibraryDir, "libmame2016_libretro_android.so")
-        if (!core.isFile || core.length() < 1024L * 1024L) return false
+        if (!core.isFile || core.length() < 1024L * 1024L) {
+            validationError = "MAME 2016 核心文件不存在或不完整"
+            return false
+        }
         if (!ArcadeNative.loadCore(core.absolutePath, rom.absolutePath, systemDir, saveDir)) return false
         loaded = true
         paused = false
@@ -108,7 +121,7 @@ class ArcadeEngine(private val context: Context) {
     fun reset() { if (loaded) ArcadeNative.reset() }
     fun videoWidth(): Int = if (loaded) ArcadeNative.videoWidth() else 640
     fun videoHeight(): Int = if (loaded) ArcadeNative.videoHeight() else 480
-    fun lastError(): String = ArcadeNative.lastError()
+    fun lastError(): String = validationError.ifBlank { ArcadeNative.lastError() }
 
     fun saveState(slot: Int, destination: File): Boolean {
         if (!loaded) return false
