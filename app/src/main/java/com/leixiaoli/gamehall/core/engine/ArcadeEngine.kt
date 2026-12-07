@@ -32,6 +32,19 @@ class ArcadeEngine(private val context: Context) {
 
     fun ensureLoaded(): Boolean = ArcadeNative.ensureLoaded()
 
+    /**
+     * 同一颗 PGM BIOS 芯片在不同年代、不同来源的包里有两套命名：
+     * 芯片位号（pgm_p01s.u20 / pgm_p02s.u20）和老式镜像名（pgm_p01s.rom / pgm_p02s.rom）。
+     * 只要程序 ROM、声音 ROM、主 ROM 都在，就把判断交给核心，不再用固定文件名一票否决。
+     */
+    private fun hasPgmBiosPayload(names: Set<String>): Boolean {
+        val hasProgram = names.any {
+            it == "pgm_p01s.u20" || it == "pgm_p01s.rom" ||
+                it == "pgm_p02s.u20" || it == "pgm_p02s.rom"
+        }
+        return hasProgram && "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+    }
+
     fun loadRom(rom: File, systemDir: String, saveDir: String, onFrame: () -> Unit): Boolean {
         validationError = ""
         DiagnosticLogger.record("ARCADE", "开始加载游戏：${rom.absolutePath}")
@@ -61,7 +74,9 @@ class ArcadeEngine(private val context: Context) {
 
         if (platform == "pgm") {
             DiagnosticLogger.record("BIOS_CHECK", "检查 PGM BIOS ZIP；未通过校验时禁止进入原生核心")
-            val sourceBios = File(rom.parentFile, "pgm.zip")
+            val sourceBios = rom.parentFile?.listFiles()
+                ?.firstOrNull { it.isFile && it.name.equals("pgm.zip", true) }
+                ?: File(rom.parentFile, "pgm.zip")
             val targetBios = File(platformDir, "pgm.zip")
             var entryNames = emptyList<String>()
             val validBios = runCatching {
@@ -75,18 +90,16 @@ class ArcadeEngine(private val context: Context) {
                         val entry = entries.nextElement()
                         if (entry.isDirectory) continue
                         listed.add(entry.name)
-                        if (entry.size <= 0L) return@use false
                         names.add(entry.name.substringAfterLast('/').lowercase())
                         zip.getInputStream(entry).use { input -> while (input.read(buffer) != -1) { } }
                     }
                     entryNames = listed
-                    ("pgm_p01s.u20" in names || "pgm_p02s.u20" in names) &&
-                        "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                    hasPgmBiosPayload(names)
                 }
             }.getOrDefault(false)
             DiagnosticLogger.record("BIOS_CONTENT", "PGM BIOS ZIP条目（${entryNames.size}个）：" + entryNames.joinToString("；").take(3500))
             if (!validBios) {
-                validationError = "PGM BIOS 芯片校验未通过；未启动原生核心。请查看 BIOS_CONTENT 中的实际文件清单。"
+                validationError = "PGM BIOS 缺少必需文件；未启动原生核心。请查看 BIOS_CONTENT 中的实际文件清单。"
                 DiagnosticLogger.record("BIOS_ERROR", validationError + "；来源=" + sourceBios.absolutePath)
                 return false
             }
@@ -95,8 +108,7 @@ class ArcadeEngine(private val context: Context) {
                 java.util.zip.ZipFile(targetBios).use { zip ->
                     val names = zip.entries().asSequence().filter { !it.isDirectory }
                         .map { it.name.substringAfterLast('/').lowercase() }.toSet()
-                    ("pgm_p01s.u20" in names || "pgm_p02s.u20" in names) &&
-                        "pgm_t01s.rom" in names && "pgm_m01s.rom" in names
+                    hasPgmBiosPayload(names)
                 }
             }.getOrDefault(false)
             if (!copied) {
@@ -104,7 +116,7 @@ class ArcadeEngine(private val context: Context) {
                 DiagnosticLogger.record("BIOS_ERROR", validationError + "；目标=" + targetBios.absolutePath)
                 return false
             }
-            DiagnosticLogger.record("BIOS_OK", "PGM BIOS 芯片完整性检查通过；已部署到 " + targetBios.absolutePath)
+            DiagnosticLogger.record("BIOS_OK", "PGM BIOS 检查通过；已部署到 " + targetBios.absolutePath)
         }
         // The MAME core is packaged as an APK asset, not a JNI library.
         // Modern Android may keep JNI libraries unextracted inside the APK, so
