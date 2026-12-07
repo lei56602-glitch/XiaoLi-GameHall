@@ -93,6 +93,7 @@ set(APP_JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jni")
 set(APP_JNI_SOURCES
     "${APP_JNI_DIR}/bridge.cpp"
     "${APP_JNI_DIR}/rom_loader.cpp"
+    "${APP_JNI_DIR}/gles_renderer.cpp"
 )
 
 # --- HQX library (Maxim Stepin's HQ2X/HQ4X reference implementation) -------
@@ -152,7 +153,25 @@ target_compile_options(nescore PRIVATE
 # Android log + native_window (ANativeWindow) for hardware-accelerated surface
 # rendering. Video frames are blitted directly to the SurfaceView's surface
 # buffer, bypassing the JNI frame copy + Compose Canvas redraw overhead.
-target_link_libraries(nescore log android)
+target_link_libraries(nescore log android EGL GLESv2)
 
 # AGP's externalNativeBuild automatically picks up the .so from CMake's
 # build output — no manual LIBRARY_OUTPUT_DIRECTORY needed.
+
+
+# MAME 2016 is loaded dynamically through libretro at runtime. Keeping it in
+# a separate JNI bridge prevents any changes to the established FCEUmm target.
+add_library(arcadebridge SHARED
+    "${APP_JNI_DIR}/arcade_bridge.cpp"
+)
+target_include_directories(arcadebridge PRIVATE
+    "${FCEUMM_SRC}/drivers/libretro"
+    "${LIBRETRO_COMM}/include"
+)
+target_compile_options(arcadebridge PRIVATE
+    -O2
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+)
+target_link_libraries(arcadebridge log android dl)

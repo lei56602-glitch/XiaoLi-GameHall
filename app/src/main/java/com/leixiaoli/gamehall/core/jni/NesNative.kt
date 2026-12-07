@@ -69,6 +69,7 @@ object NesNative {
 
     /** Core-reported sample rate (e.g. 44100). 0 before a ROM is loaded. */
     @JvmStatic external fun audioSampleRate(): Int
+    @JvmStatic external fun frameRate(): Double
 
     /** Set system (FDS BIOS) and save (SRAM) directories. */
     @JvmStatic external fun setPaths(systemDir: String, saveDir: String)

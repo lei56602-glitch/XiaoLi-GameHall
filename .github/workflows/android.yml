@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "feat/multiplatform-controls-tv-layout" ]
   pull_request:
   workflow_dispatch:
 
@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: libretro/libretro-fceumm
+          ref: fb919fb6fa881aaa6279b765d480220579e5c606
           path: core/fceumm
           submodules: recursive
           fetch-depth: 1
@@ -46,23 +47,35 @@ jobs:
           test -d "$ANDROID_HOME/ndk/28.2.13676358"
           sdkmanager --list_installed
 
-      # Preserve the debug signing identity between Actions runs so updates install over the previous APK.
-      - name: Restore persistent debug keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: xiaoli-gamehall-debug-keystore-v1
-
-      - name: Ensure persistent debug keystore exists
+      - name: Fetch MAME core and stage its C++ runtime
         run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          CORE_DIR="app/src/main/assets/cores"
+          JNI_LIB_DIR="app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$CORE_DIR" "$JNI_LIB_DIR" /tmp/mame2016-core
+          curl -fL --retry 4 --retry-delay 2 \
+            "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mame2016_libretro_android.so.zip" \
+            -o /tmp/mame2016-core.zip
+          unzip -q /tmp/mame2016-core.zip -d /tmp/mame2016-core
+          CORE_FILE="$(find /tmp/mame2016-core -type f -name 'mame2016_libretro_android.so' | head -n 1)"
+          test -n "$CORE_FILE"
+          cp "$CORE_FILE" "$CORE_DIR/libmame2016_libretro_android.so"
+          CXX_RUNTIME="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          test -s "$CXX_RUNTIME"
+          cp "$CXX_RUNTIME" "$JNI_LIB_DIR/libc++_shared.so"
+          readelf -h "$CORE_DIR/libmame2016_libretro_android.so" | grep -E 'AArch64|ARM aarch64'
+          readelf -h "$JNI_LIB_DIR/libc++_shared.so" | grep -E 'AArch64|ARM aarch64'
+          python3 .github/scripts/audit_elf_dependencies.py "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR"
+          sha256sum "$CORE_DIR/libmame2016_libretro_android.so" "$JNI_LIB_DIR/libc++_shared.so"
+
+      # 关键：签名不再依赖 actions/cache。缓存一旦失效就会重新生成密钥，
+      # 导致手机上“签名冲突、装不上”。现在改为仓库内固定的密钥文件，
+      # 每一次构建的签名完全相同，以后永远可以覆盖安装。
+      - name: Materialize fixed signing keystore
+        run: |
+          mkdir -p app/keystore
+          base64 -d ci/xiaoli-debug.jks.b64 > app/keystore/xiaoli-debug.jks
+          test -s app/keystore/xiaoli-debug.jks
+          keytool -list -keystore app/keystore/xiaoli-debug.jks -storepass xiaoli2026 | tail -4
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -72,11 +85,21 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Verify APK signature and package metadata
+      - name: Verify APK signature, core, runtime and dependency closure
         run: |
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK_PATH"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+          CORE_ASSET="assets/cores/libmame2016_libretro_android.so"
+          RUNTIME_LIB="lib/arm64-v8a/libc++_shared.so"
+          unzip -Z1 "$APK_PATH" | grep -Fx "$CORE_ASSET"
+          unzip -Z1 "$APK_PATH" | grep -Fx "$RUNTIME_LIB"
+          mkdir -p /tmp/apk-audit
+          unzip -p "$APK_PATH" "$CORE_ASSET" > /tmp/apk-audit/libmame2016_libretro_android.so
+          unzip -p "$APK_PATH" "$RUNTIME_LIB" > /tmp/apk-audit/libc++_shared.so
+          test "$(stat -c%s /tmp/apk-audit/libmame2016_libretro_android.so)" -gt 1048576
+          python3 .github/scripts/audit_elf_dependencies.py /tmp/apk-audit/libmame2016_libretro_android.so /tmp/apk-audit
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH" | tee /tmp/xiaoli-apk-signer.txt
+          grep -E 'Verified using v2 scheme \(APK Signature Scheme v2\): true' /tmp/xiaoli-apk-signer.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK_PATH" | tee /tmp/xiaoli-apk-badging.txt
           VERSION_CODE=$(awk -F'= ' '/versionCode =/ {gsub(/[^0-9]/, "", $2); print $2; exit}' app/build.gradle.kts)
           VERSION_NAME=$(awk -F'"' '/versionName =/ {print $2; exit}' app/build.gradle.kts)
