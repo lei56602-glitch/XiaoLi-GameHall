@@ -1823,6 +1823,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         return if (code < 0) "未设置" else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
     }
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
+    // A/B 互换：有些游戏习惯 A 跳 B 打，有些反过来。连发键跟着一起换。
+    var abSwap by remember { mutableStateOf(controlPrefs.getBoolean("ab_swap", false)) }
     BackHandler {
         when {
             toolbarExpanded -> toolbarExpanded = false
@@ -1921,10 +1923,12 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         // A = 单发射击（FC 的 B 键）   B = 单发跳跃（FC 的 A 键）
         // C = 连发射击                 D = 连发跳跃
         // 只有连发键才打开 turboMask；单发键永远不连发（以前按跳跃也会被连发，导致永远跳不高）。
-        if (pressed["A"] == true) value = value or B
-        if (pressed["B"] == true) value = value or A
-        if (pressed["C"] == true) { value = value or B; turbo = turbo or B }
-        if (pressed["D"] == true) { value = value or A; turbo = turbo or A }
+        val aBit = if (abSwap) A else B
+        val bBit = if (abSwap) B else A
+        if (pressed["A"] == true) value = value or aBit
+        if (pressed["B"] == true) value = value or bBit
+        if (pressed["C"] == true) { value = value or aBit; turbo = turbo or aBit }
+        if (pressed["D"] == true) { value = value or bBit; turbo = turbo or bBit }
         if (pressed["SELECT"] == true) value = value or SELECT
         if (pressed["START"] == true) value = value or START
         if (pressed["UP"] == true) value = value or UP
@@ -2171,6 +2175,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         opacity = globalOpacity,
                         editMode = editMode,
                         eightDirectionMode = eightDirectionMode,
+                        abSwap = abSwap,
                         offsets = controlOffsets,
                         scales = buttonScale,
                         onMove = { key, delta -> moveControl(key, delta) },
@@ -2314,6 +2319,25 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             valueRange = 5f..30f,
                             steps = 24
                         )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("A/B 互换", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (abSwap) "A = 跳跃，B = 射击（连发键同步互换）"
+                                    else "A = 射击，B = 跳跃（连发键同步互换）",
+                                    fontSize = 11.sp, color = Color(0xFF9CA8BA)
+                                )
+                            }
+                            PremiumTextButton(onClick = {
+                                abSwap = !abSwap
+                                controlPrefs.edit().putBoolean("ab_swap", abSwap).apply()
+                            }) {
+                                Text(
+                                    if (abSwap) "已互换" else "标准",
+                                    color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
                         PremiumTextButton(onClick = {

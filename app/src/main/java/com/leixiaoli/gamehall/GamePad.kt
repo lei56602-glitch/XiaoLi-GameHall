@@ -65,6 +65,7 @@ fun TouchGamePad(
     opacity: Float,
     editMode: Boolean,
     eightDirectionMode: Boolean,
+    abSwap: Boolean = false,
     offsets: Map<String, Offset>,
     scales: Map<String, Float>,
     onMove: (String, Offset) -> Unit,
@@ -83,6 +84,12 @@ fun TouchGamePad(
         val bSize = 64.dp * (scales["B"] ?: 1f)
         val cSize = 64.dp * (scales["C"] ?: 1f)
         val dSize = 64.dp * (scales["D"] ?: 1f)
+
+        // A/B 互换时，颜色和文字也要跟着换，否则按钮写着 A 却在跳
+        val aColor = if (abSwap) Color(0xFFD9A93E) else Color(0xFFB53A34)
+        val bColor = if (abSwap) Color(0xFFB53A34) else Color(0xFFD9A93E)
+        val aHint = if (abSwap) "跳跃" else "射击"
+        val bHint = if (abSwap) "射击" else "跳跃"
 
         Box(Modifier.fillMaxSize()) {
             VirtualJoystick(
@@ -111,7 +118,7 @@ fun TouchGamePad(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PadButton(
                         key = "D", label = "B", turbo = true,
-                        color = Color(0xFFD9A93E), size = dSize,
+                        hint = bHint, color = bColor, size = dSize,
                         opacity = opacity, editMode = editMode,
                         offset = offsets["D"] ?: Offset.Zero,
                         onMove = { onMove("D", it) },
@@ -119,7 +126,7 @@ fun TouchGamePad(
                     )
                     PadButton(
                         key = "C", label = "A", turbo = true,
-                        color = Color(0xFFB53A34), size = cSize,
+                        hint = aHint, color = aColor, size = cSize,
                         opacity = opacity, editMode = editMode,
                         offset = offsets["C"] ?: Offset.Zero,
                         onMove = { onMove("C", it) },
@@ -129,7 +136,7 @@ fun TouchGamePad(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PadButton(
                         key = "B", label = "B", turbo = false,
-                        color = Color(0xFFD9A93E), size = bSize,
+                        hint = bHint, color = bColor, size = bSize,
                         opacity = opacity, editMode = editMode,
                         offset = offsets["B"] ?: Offset.Zero,
                         onMove = { onMove("B", it) },
@@ -137,7 +144,7 @@ fun TouchGamePad(
                     )
                     PadButton(
                         key = "A", label = "A", turbo = false,
-                        color = Color(0xFFB53A34), size = aSize,
+                        hint = aHint, color = aColor, size = aSize,
                         opacity = opacity, editMode = editMode,
                         offset = offsets["A"] ?: Offset.Zero,
                         onMove = { onMove("A", it) },
@@ -313,6 +320,7 @@ private fun PadButton(
     key: String,
     label: String,
     turbo: Boolean,
+    hint: String? = null,
     color: Color,
     size: Dp,
     opacity: Float,
@@ -376,12 +384,21 @@ private fun PadButton(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                color = Color.White.copy(alpha = opacity),
-                fontSize = (size.value * 0.36f).sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = label,
+                    color = Color.White.copy(alpha = opacity),
+                    fontSize = (size.value * 0.31f).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (hint != null) {
+                    Text(
+                        text = hint,
+                        color = Color.White.copy(alpha = opacity * 0.85f),
+                        fontSize = 9.sp,
+                    )
+                }
+            }
         }
 
         if (turbo) {
