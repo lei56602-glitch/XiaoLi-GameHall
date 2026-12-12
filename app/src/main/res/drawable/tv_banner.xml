@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV 桌面横幅（leanback 启动器要求 320x180） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#10131B" android:pathData="M0,0h320v180H0z" />
+    <path android:fillColor="#1E2A3C" android:pathData="M0,118h320v62H0z" />
+    <path
+        android:fillColor="#E8EEF9"
+        android:pathData="M70,70h20v-20h30v20h20v30h-20v20H90v-20H70z" />
+    <path
+        android:fillColor="#C43E36"
+        android:pathData="M240,63a22,22 0 1,1 0,44a22,22 0 1,1 0,-44z" />
+    <path
+        android:fillColor="#D6A03C"
+        android:pathData="M286,63a22,22 0 1,1 0,44a22,22 0 1,1 0,-44z" />
+</vector>

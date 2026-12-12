@@ -3,6 +3,8 @@ package com.leixiaoli.gamehall.core.engine
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Build
+import android.util.Log
 import android.view.Surface
 import com.leixiaoli.gamehall.core.jni.NesNative
 import java.io.File
@@ -65,7 +67,7 @@ class NesEngine private constructor() {
         _paused = false
         padBits.set(0)
         turboMask.set(0)
-        stop()
+        if (!stop()) return false
 
         NesNative.setPaths(systemDir, saveDir)
 
@@ -201,23 +203,38 @@ class NesEngine private constructor() {
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(4096)
-            audioTrack = AudioTrack(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-                AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .build(),
-                bufSize,
-                AudioTrack.MODE_STREAM,
-                AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
-            )
-            audioTrack?.play()
+            val builder = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            val track = builder.build()
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                // 以前这里静默失败，结果是“游戏能玩但一点声都没有”，很难查。
+                Log.e("NesEngine", "AudioTrack 初始化失败，state=${track.state}")
+                track.release()
+                audioTrack = null
+                return
+            }
+            audioTrack = track
+            track.play()
         } catch (e: Exception) {
-            // Audio is non-fatal — game still runs without sound
+            // 音频仍然不致命，但必须留下日志，不能吞掉
+            Log.e("NesEngine", "AudioTrack 创建失败，本局将没有声音", e)
             audioTrack = null
         }
     }
@@ -236,7 +253,7 @@ class NesEngine private constructor() {
         padBits.set(0)
         turboMask.set(0)
         NesNative.setPad1(0)
-        stop()
+        if (!stop()) return
         stopAudio()
         setSurface(null)
         if (isLoaded) {
@@ -256,14 +273,26 @@ class NesEngine private constructor() {
     fun loadState(slot: Int, src: File) = NesNative.loadState(slot, src.absolutePath)
     fun lastError(): String = NesNative.lastError()
 
-    private fun stop() {
-        if (running.getAndSet(false)) {
-            thread?.let {
-                it.interrupt()
-                try { it.join(300) } catch (_: InterruptedException) {}
-            }
+    /**
+     * 停止模拟线程。返回 true 表示线程确实已经退出 —— 只有这时才可以安全地
+     * 调用 retro_unload_game()/retro_deinit()，否则会和仍在执行的 retro_run 并发。
+     */
+    private fun stop(): Boolean {
+        val t = thread
+        if (!running.getAndSet(false)) {
             thread = null
+            return t?.isAlive != true
         }
+        t?.interrupt()
+        if (t != null) {
+            try { t.join(2_000) } catch (_: InterruptedException) {}
+        }
+        thread = null
+        if (t?.isAlive == true) {
+            Log.e("NesEngine", "模拟线程 2 秒内没有退出，跳过释放核心以避免 use-after-free")
+            return false
+        }
+        return true
     }
 
     companion object {

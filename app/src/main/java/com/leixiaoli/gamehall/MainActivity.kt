@@ -1106,6 +1106,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         PremiumButton(onClick = { showDiagnostics = true }) {
                             Text("故障诊断 / 闪退日志 / 导出记录  →")
                         }
+                        Spacer(Modifier.height(12.dp))
+                        PremiumButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(context, ArcadeTestActivity::class.java)
+                                )
+                            }
+                        }) {
+                            Text("街机测试界面（诊断用，无 Compose）  →")
+                        }
                         if (showDiagnostics) {
                             AlertDialog(
                                 onDismissRequest = { showDiagnostics = false },
@@ -1813,6 +1823,8 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         return if (code < 0) "未设置" else KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
     }
     var turboRate by remember { mutableStateOf(controlPrefs.getInt("turbo_rate", 10).coerceIn(5, 30)) }
+    // A/B 互换：有些游戏习惯 A 跳 B 打，有些反过来。连发键跟着一起换。
+    var abSwap by remember { mutableStateOf(controlPrefs.getBoolean("ab_swap", false)) }
     BackHandler {
         when {
             toolbarExpanded -> toolbarExpanded = false
@@ -1907,9 +1919,16 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
     fun update(key: String, down: Boolean, mask: Int) {
         pressed[key] = down
         var value = 0
-        // A/C 控制 FC 射击键(B)；B/D 控制 FC 跳跃键(A)。
-        if (pressed["B"] == true || pressed["D"] == true) value = value or A
-        if (pressed["A"] == true || pressed["C"] == true) value = value or B
+        var turbo = 0
+        // A = 单发射击（FC 的 B 键）   B = 单发跳跃（FC 的 A 键）
+        // C = 连发射击                 D = 连发跳跃
+        // 只有连发键才打开 turboMask；单发键永远不连发（以前按跳跃也会被连发，导致永远跳不高）。
+        val aBit = if (abSwap) A else B
+        val bBit = if (abSwap) B else A
+        if (pressed["A"] == true) value = value or aBit
+        if (pressed["B"] == true) value = value or bBit
+        if (pressed["C"] == true) { value = value or aBit; turbo = turbo or aBit }
+        if (pressed["D"] == true) { value = value or bBit; turbo = turbo or bBit }
         if (pressed["SELECT"] == true) value = value or SELECT
         if (pressed["START"] == true) value = value or START
         if (pressed["UP"] == true) value = value or UP
@@ -1921,7 +1940,7 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
         if (pressed["AXIS_LEFT"] == true) value = value or LEFT
         if (pressed["AXIS_RIGHT"] == true) value = value or RIGHT
         bits.set(value)
-        engine.setTurboMask((if (pressed["A"] == true) B else 0) or (if (pressed["B"] == true) A else 0))
+        engine.setTurboMask(turbo)
         engine.setPad1(value)
     }
 
@@ -2128,7 +2147,6 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                 }
             )
             if (!physicalControllerConnected) {
-            if (!editMode) {
                 if (controlMode == "physical") {
                     PhysicalDpad(
                         modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
@@ -2136,50 +2154,35 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                         scale = buttonScale["JOYSTICK"] ?: 1f,
                         onDirection = { name, down -> update(name, down, 0) }
                     )
+                    Column(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 26.dp, bottom = 72.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            PhysicalActionButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f) { down -> update("A", down, B) }
+                            PhysicalActionButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f) { down -> update("B", down, B) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            PhysicalActionButton("C", Color(0xFF2F63B8), opacity = globalOpacity, tap = true, scale = buttonScale["C"] ?: 1f) { down -> update("C", down, A) }
+                            PhysicalActionButton("D", Color(0xFF32945B), opacity = globalOpacity, tap = true, scale = buttonScale["D"] ?: 1f) { down -> update("D", down, A) }
+                        }
+                    }
                 } else {
-                    ThumbDirectionArea(
-                        modifier = Modifier.align(Alignment.CenterStart)
-                            .fillMaxHeight()
-                            .fillMaxWidth(0.5f),
+                    // 悟饭 / 小鸡风格：左下固定摇杆，右下 2×2 等比四键（下排单发、上排连发）
+                    TouchGamePad(
+                        modifier = Modifier.fillMaxSize(),
                         opacity = globalOpacity,
+                        editMode = editMode,
                         eightDirectionMode = eightDirectionMode,
-                        onDirection = { name, down -> update(name, down, 0) }
+                        abSwap = abSwap,
+                        offsets = controlOffsets,
+                        scales = buttonScale,
+                        onMove = { key, delta -> moveControl(key, delta) },
+                        onDirection = { name, down -> update(name, down, 0) },
+                        onButton = { key, down -> update(key, down, 0) }
                     )
                 }
-            }
-            Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = if (wideLayout) 26.dp else 22.dp, bottom = if (wideLayout) 72.dp else 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // A/B hold-to-fire/jump; C/D are short single-action pulses.
-                if (controlMode == "physical") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PhysicalActionButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f) { down -> update("A", down, B) }
-                        PhysicalActionButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f) { down -> update("B", down, B) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PhysicalActionButton("C", Color(0xFF2F63B8), opacity = globalOpacity, tap = true, scale = buttonScale["C"] ?: 1f) { down -> update("C", down, A) }
-                        PhysicalActionButton("D", Color(0xFF32945B), opacity = globalOpacity, tap = true, scale = buttonScale["D"] ?: 1f) { down -> update("D", down, A) }
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HoldButton("A", Color(0xFFB53A34), opacity = globalOpacity, scale = buttonScale["A"] ?: 1f, touchScale = buttonTouchScale["A"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["A"] ?: Offset.Zero).x.dp, y = (controlOffsets["A"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("A", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["A"] = it }) { down -> update("A", down, B) }
-                        HoldButton("B", Color(0xFFD9A93E), opacity = globalOpacity, scale = buttonScale["B"] ?: 1f, touchScale = buttonTouchScale["B"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["B"] ?: Offset.Zero).x.dp, y = (controlOffsets["B"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("B", it) }, buttonTouchBounds = buttonTouchBounds, onButtonSlide = { key, down -> update(key, down, 0) }, onBoundsChanged = { buttonTouchBounds["B"] = it }) { down -> update("B", down, B) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TapButton("C", Color(0xFF2F63B8), opacity = globalOpacity, scale = buttonScale["C"] ?: 1f, touchScale = buttonTouchScale["C"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["C"] ?: Offset.Zero).x.dp, y = (controlOffsets["C"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("C", it) }) { down -> update("C", down, A) }
-                        TapButton("D", Color(0xFF32945B), opacity = globalOpacity, scale = buttonScale["D"] ?: 1f, touchScale = buttonTouchScale["D"] ?: 1.25f, modifier = Modifier.offset(x = (controlOffsets["D"] ?: Offset.Zero).x.dp, y = (controlOffsets["D"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("D", it) }) { down -> update("D", down, A) }
-                    }
-                }
-            }
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = if (wideLayout) 8.dp else 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                HoldButton("SELECT", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["SELECT"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["SELECT"] ?: Offset.Zero).x.dp, y = (controlOffsets["SELECT"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("SELECT", it) }) { down -> update("SELECT", down, SELECT) }
-                HoldButton("START", Color(0xCC3A3F46), small = true, opacity = globalOpacity, scale = buttonScale["START"] ?: 1f, modifier = Modifier.offset(x = (controlOffsets["START"] ?: Offset.Zero).x.dp, y = (controlOffsets["START"] ?: Offset.Zero).y.dp), editMode = editMode, onMove = { moveControl("START", it) }) { down -> update("START", down, START) }
-            }
             } // Hide touch controls while a physical gamepad is connected.
         } else {
             Text(error ?: if (isArcadeGame) "正在启动街机模拟核心…" else "正在启动 FC 模拟核心…", color = Color.White, modifier = Modifier.align(Alignment.Center))
@@ -2316,6 +2319,25 @@ private fun PlayerScreen(game: File, eightDirectionMode: Boolean = true, onExit:
                             valueRange = 5f..30f,
                             steps = 24
                         )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("A/B 互换", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (abSwap) "A = 跳跃，B = 射击（连发键同步互换）"
+                                    else "A = 射击，B = 跳跃（连发键同步互换）",
+                                    fontSize = 11.sp, color = Color(0xFF9CA8BA)
+                                )
+                            }
+                            PremiumTextButton(onClick = {
+                                abSwap = !abSwap
+                                controlPrefs.edit().putBoolean("ab_swap", abSwap).apply()
+                            }) {
+                                Text(
+                                    if (abSwap) "已互换" else "标准",
+                                    color = Color(0xFF64D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         Text("右侧按键尺寸（分别调整大小，不影响全局透明度）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text("左半屏为隐形拇指感应区：滑动方向控制角色，触点显示指纹反馈。", fontSize = 12.sp, color = Color(0xFF9CA8BA))
                         PremiumTextButton(onClick = {

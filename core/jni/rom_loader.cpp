@@ -887,22 +887,24 @@ void resetEmulation(bool /*hard*/) {
     // R button press is needed.
 }
 
-static std::mutex s_cheatMtx;
+// 所有核心调用都必须串行化：stepFrame() 在模拟线程持锁执行 retro_run()，
+// 存档/读档/作弊码在主线程调用，不拿同一把锁就会和 retro_run 并发。
+static std::mutex s_coreMtx;
 
 void setCheat(unsigned index, bool enabled, const std::string& code) {
-    std::lock_guard<std::mutex> lk(s_cheatMtx);
+    std::lock_guard<std::mutex> lk(s_coreMtx);
     if (!s_loaded) return;
     retro_cheat_set(index, enabled, code.c_str());
 }
 
 void resetCheats() {
-    std::lock_guard<std::mutex> lk(s_cheatMtx);
+    std::lock_guard<std::mutex> lk(s_coreMtx);
     if (s_loaded) retro_cheat_reset();
 }
 
 void stepFrame() {
     if (!s_loaded) return;
-    std::lock_guard<std::mutex> lk(s_cheatMtx);
+    std::lock_guard<std::mutex> lk(s_coreMtx);
     retro_run();
 }
 
@@ -955,18 +957,31 @@ void applySpeed(float /*multiplier*/) { /* fast-forward is handled by the Kotlin
 
 void saveStateToPath(int /*slot*/, const std::string& path) {
     if (!s_loaded) return;
-    size_t sz = retro_serialize_size();
-    if (sz == 0) return;
-    std::vector<uint8_t> buf(sz);
-    if (!retro_serialize(buf.data(), sz)) { LOGE("retro_serialize failed"); return; }
+
+    // 序列化本身必须在模拟线程不执行 retro_run 时进行，否则核心内部状态
+    // 会一边被写一边被序列化 —— 表现为存档读回来是花的、或者直接崩。
+    std::vector<uint8_t> buf;
+    {
+        std::lock_guard<std::mutex> lk(s_coreMtx);
+        if (!s_loaded) return;
+        const size_t sz = retro_serialize_size();
+        if (sz == 0) { LOGE("retro_serialize_size() == 0"); return; }
+        buf.resize(sz);
+        if (!retro_serialize(buf.data(), sz)) { LOGE("retro_serialize failed"); return; }
+    }
+
+    // 写文件放在锁外，避免卡住模拟线程。
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) { LOGE("Cannot open save state for write: %s", path.c_str()); return; }
-    std::fwrite(buf.data(), 1, sz, f);
+    const size_t written = std::fwrite(buf.data(), 1, buf.size(), f);
     std::fclose(f);
+    if (written != buf.size()) LOGE("Short write on save state: %s", path.c_str());
 }
 
 bool loadStateFromPath(int /*slot*/, const std::string& path) {
     if (!s_loaded) return false;
+
+    // 先完整读进内存，再一次加锁反序列化，避免锁内做文件 IO。
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     std::fseek(f, 0, SEEK_END);
@@ -977,6 +992,9 @@ bool loadStateFromPath(int /*slot*/, const std::string& path) {
     size_t rd = std::fread(buf.data(), 1, (size_t)sz, f);
     std::fclose(f);
     if (rd != (size_t)sz) return false;
+
+    std::lock_guard<std::mutex> lk(s_coreMtx);
+    if (!s_loaded) return false;
     if (!retro_unserialize(buf.data(), sz)) { LOGE("retro_unserialize failed"); return false; }
     return true;
 }
