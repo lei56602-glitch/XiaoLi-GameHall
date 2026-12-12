@@ -1106,6 +1106,16 @@ private fun GameHallApp(onGameModeChanged: (Boolean) -> Unit) {
                         PremiumButton(onClick = { showDiagnostics = true }) {
                             Text("故障诊断 / 闪退日志 / 导出记录  →")
                         }
+                        Spacer(Modifier.height(12.dp))
+                        PremiumButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(context, ArcadeTestActivity::class.java)
+                                )
+                            }
+                        }) {
+                            Text("街机测试界面（诊断用，无 Compose）  →")
+                        }
                         if (showDiagnostics) {
                             AlertDialog(
                                 onDismissRequest = { showDiagnostics = false },
