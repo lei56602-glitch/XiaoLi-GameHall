@@ -73,9 +73,10 @@ fun TouchGamePad(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        // 4:3 画面两侧的黑边宽度；竖屏/铺满时退化为普通边距。
-        val bar = (maxWidth - maxHeight * 4f / 3f) / 2f
-        val sidePad: Dp = if (bar > 40.dp) bar else 12.dp
+        // 不能按 4:3 去算"黑边宽度"：视频一旦是拉伸/铺满，画面顶到屏幕边缘，
+        // 算出来的黑边会把控件推进画面中间（第一版就是这个 bug）。
+        // 所以始终贴着屏幕边缘放，只留固定边距；画面有没有黑边由「画面布局」决定。
+        val sidePad: Dp = 14.dp
 
         val joySize = 132.dp * (scales["JOYSTICK"] ?: 1f)
         val aSize = 64.dp * (scales["A"] ?: 1f)
